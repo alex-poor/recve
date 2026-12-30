@@ -126,10 +126,19 @@ fun GithubImportScreen(
 
                 is GithubUiState.Done -> Centered {
                     Text(
-                        "Added ${s.result.added} package(s) to your watchlist\nfrom ${s.result.reposProcessed} repo(s).",
+                        "Synced ${s.result.added} package(s)\nfrom ${s.result.reposProcessed} repo(s).",
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.titleMedium,
                     )
+                    if (s.result.removed > 0) {
+                        Text(
+                            "${s.result.removed} stale entry(ies) removed.",
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                     if (s.result.reposSkipped > 0) {
                         Text(
                             "${s.result.reposSkipped} repo(s) skipped (no dependency graph).",
