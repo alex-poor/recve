@@ -303,8 +303,10 @@ class VulnRepository(
     private fun OsvVuln.toBase(): Vulnerability {
         val cve = aliases.firstOrNull { it.startsWith("CVE-") }
             ?: id.takeIf { it.startsWith("CVE-") }
-        val v3 = severity.firstOrNull { it.type.contains("V3") }
-        val vector = v3?.score
+        // Prefer CVSS v3 (keeps existing scores stable); fall back to v4 when v3 is absent.
+        val sev = severity.firstOrNull { it.type.contains("V3") }
+            ?: severity.firstOrNull { it.type.contains("V4") }
+        val vector = sev?.score
         val base = CvssCalculator.baseScore(vector)
         val label = (databaseSpecific?.get("severity") as? JsonPrimitive)?.content
         val ranges = affected.flatMap { aff ->

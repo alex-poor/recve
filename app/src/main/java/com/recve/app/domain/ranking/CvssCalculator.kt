@@ -3,9 +3,9 @@ package com.recve.app.domain.ranking
 import kotlin.math.floor
 
 /**
- * Computes a CVSS v3.0 / v3.1 base score from a vector string, per the FIRST.org
- * specification. Returns null for vectors it cannot parse (e.g. CVSS v4.0), so the
- * caller can fall back to other signals.
+ * Computes a CVSS base score from a vector string, per the FIRST.org specification:
+ * v3.0 / v3.1 directly, and v4.0 via [CvssV4]. Returns null for vectors it cannot parse
+ * (e.g. CVSS v2), so the caller can fall back to other signals.
  */
 object CvssCalculator {
 
@@ -18,6 +18,7 @@ object CvssCalculator {
 
     fun baseScore(vector: String?): Double? {
         if (vector == null) return null
+        if (vector.startsWith("CVSS:4.0")) return CvssV4.baseScore(vector)
         if (!vector.startsWith("CVSS:3")) return null
 
         val m = HashMap<String, String>()
