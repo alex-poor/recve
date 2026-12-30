@@ -1,0 +1,130 @@
+package com.recve.app
+
+import com.recve.app.data.local.WatchDao
+import com.recve.app.data.local.WatchItemEntity
+import com.recve.app.data.local.WatchKind
+import com.recve.app.data.remote.EpssApi
+import com.recve.app.data.remote.EpssResponse
+import com.recve.app.data.remote.KevApi
+import com.recve.app.data.remote.KevCatalog
+import com.recve.app.data.remote.NvdApi
+import com.recve.app.data.remote.NvdCpeResponse
+import com.recve.app.data.remote.NvdCveResponse
+import com.recve.app.data.remote.OsvApi
+import com.recve.app.data.remote.OsvBatchRequest
+import com.recve.app.data.remote.OsvBatchResponse
+import com.recve.app.data.remote.OsvBatchResult
+import com.recve.app.data.remote.OsvQueryRequest
+import com.recve.app.data.remote.OsvQueryResponse
+import com.recve.app.data.remote.OsvVuln
+import com.recve.app.data.remote.OsvVulnStub
+import com.recve.app.data.repository.VulnRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Verifies the feed resolves PACKAGE items through OSV `querybatch` + deduped parallel
+ * hydration, rather than one query per package.
+ */
+class VulnRepositoryFeedTest {
+
+    private class FakeOsv(
+        private val stubsPerQuery: List<List<String>>,
+        private val details: Map<String, OsvVuln>,
+    ) : OsvApi {
+        val batchCalls = AtomicInteger(0)
+        val queriesSeen = AtomicInteger(0)
+        val hydrated = mutableListOf<String>()
+
+        override suspend fun query(body: OsvQueryRequest): OsvQueryResponse =
+            error("feed must not use per-package query()")
+
+        override suspend fun queryBatch(body: OsvBatchRequest): OsvBatchResponse {
+            batchCalls.incrementAndGet()
+            val results = body.queries.map { _ ->
+                val idx = queriesSeen.getAndIncrement()
+                val ids = stubsPerQuery.getOrElse(idx) { emptyList() }
+                OsvBatchResult(vulns = ids.map { OsvVulnStub(id = it) })
+            }
+            return OsvBatchResponse(results = results)
+        }
+
+        override suspend fun vuln(id: String): OsvVuln {
+            synchronized(hydrated) { hydrated.add(id) }
+            return details[id] ?: OsvVuln(id = id)
+        }
+    }
+
+    private object EmptyNvd : NvdApi {
+        override suspend fun cves(apiKey: String?, cpeName: String, resultsPerPage: Int) =
+            NvdCveResponse()
+        override suspend fun cpes(apiKey: String?, keyword: String, resultsPerPage: Int) =
+            NvdCpeResponse()
+    }
+
+    private object EmptyEpss : EpssApi {
+        override suspend fun epss(cves: String) = EpssResponse()
+    }
+
+    private object EmptyKev : KevApi {
+        override suspend fun catalog() = KevCatalog()
+    }
+
+    private object NoopDao : WatchDao {
+        override fun observeAll(): Flow<List<WatchItemEntity>> = flowOf(emptyList())
+        override suspend fun getAll(): List<WatchItemEntity> = emptyList()
+        override suspend fun insert(item: WatchItemEntity): Long = 0
+        override suspend fun deleteById(id: Long) {}
+    }
+
+    private fun pkg(name: String) = WatchItemEntity(
+        ecosystem = "NPM",
+        packageName = name,
+        version = "1.0.0",
+        kind = WatchKind.PACKAGE,
+    )
+
+    private fun vuln(id: String, cve: String) = OsvVuln(id = id, summary = id, aliases = listOf(cve))
+
+    @Test
+    fun feed_batches_all_packages_and_hydrates_unique_ids_once() = runBlocking {
+        // Three packages; the first two share CVE-2021-1, the third has CVE-2021-2.
+        val osv = FakeOsv(
+            stubsPerQuery = listOf(
+                listOf("GHSA-a"),
+                listOf("GHSA-a"),
+                listOf("GHSA-b"),
+            ),
+            details = mapOf(
+                "GHSA-a" to vuln("GHSA-a", "CVE-2021-1"),
+                "GHSA-b" to vuln("GHSA-b", "CVE-2021-2"),
+            ),
+        )
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, NoopDao, null)
+
+        val feed = repo.feed(listOf(pkg("left-pad"), pkg("lodash"), pkg("express")))
+
+        assertEquals("one batch call for 3 packages", 1, osv.batchCalls.get())
+        assertEquals("each unique id hydrated once", listOf("GHSA-a", "GHSA-b"), osv.hydrated.sorted())
+        assertEquals("deduped to two vulns", 2, feed.size)
+        assertTrue(feed.any { it.id == "GHSA-a" } && feed.any { it.id == "GHSA-b" })
+    }
+
+    @Test
+    fun feed_chunks_queries_above_batch_limit() = runBlocking {
+        val packages = (1..1001).map { pkg("pkg$it") }
+        val osv = FakeOsv(stubsPerQuery = emptyList(), details = emptyMap())
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, NoopDao, null)
+
+        val feed = repo.feed(packages)
+
+        assertEquals("1001 queries split into two batch calls", 2, osv.batchCalls.get())
+        assertEquals("1001 queries dispatched", 1001, osv.queriesSeen.get())
+        assertTrue(feed.isEmpty())
+    }
+}
