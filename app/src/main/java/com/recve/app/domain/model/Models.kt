@@ -25,6 +25,18 @@ enum class Ecosystem(val osv: String, val label: String, val example: String) {
 enum class Tier { CRITICAL, HIGH, MEDIUM, LOW, UNKNOWN }
 
 /**
+ * A watched item that a vulnerability was matched against — the provenance behind a feed
+ * card. One CVE can have several (e.g. the same package in multiple repos, or several of
+ * your packages affected by one advisory). Drives the repo pill and the feed filters.
+ */
+data class VulnSource(
+    val ecosystem: Ecosystem?,  // null for NVD/CPE products
+    val name: String,           // package name, or product display name
+    val version: String?,
+    val repo: String?,          // GitHub "owner/name"; null if added manually or a product
+)
+
+/**
  * A normalised vulnerability record, merged from OSV (identity + affected ranges),
  * FIRST EPSS (exploit probability) and CISA KEV (confirmed exploitation).
  */
@@ -44,4 +56,5 @@ data class Vulnerability(
     val affectedRanges: List<String>,
     val importance: Double = 0.0,
     val tier: Tier = Tier.UNKNOWN,
+    val sources: List<VulnSource> = emptyList(),
 )

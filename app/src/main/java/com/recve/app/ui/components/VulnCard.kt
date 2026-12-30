@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +44,11 @@ private fun tierColor(tier: Tier): Color = when (tier) {
 }
 
 @Composable
-fun VulnCard(vuln: Vulnerability, modifier: Modifier = Modifier) {
+fun VulnCard(
+    vuln: Vulnerability,
+    modifier: Modifier = Modifier,
+    onRepoClick: (String) -> Unit = {},
+) {
     var expanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
@@ -89,6 +95,8 @@ fun VulnCard(vuln: Vulnerability, modifier: Modifier = Modifier) {
                 Metric("Severity", vuln.severityLabel ?: "—")
             }
 
+            ProvenanceRow(vuln, onRepoClick)
+
             AnimatedVisibility(visible = expanded) {
                 Column {
                     Spacer(Modifier.padding(top = 10.dp))
@@ -129,6 +137,55 @@ fun VulnCard(vuln: Vulnerability, modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Shows where this vulnerability comes from: a clickable pill per distinct GitHub repo
+ * (tap to filter the feed to that repo). Falls back to the package/product name when the
+ * item wasn't imported from a repo, so every card still carries its provenance.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProvenanceRow(vuln: Vulnerability, onRepoClick: (String) -> Unit) {
+    val repos = vuln.sources.mapNotNull { it.repo }.distinct()
+    val fallback = if (repos.isEmpty()) {
+        vuln.sources.map { it.name }.distinct().take(3)
+    } else {
+        emptyList()
+    }
+    if (repos.isEmpty() && fallback.isEmpty()) return
+
+    Spacer(Modifier.padding(top = 8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repos.forEach { repo ->
+            ProvenancePill(
+                text = repo.substringAfterLast('/'),
+                icon = "⌥",
+                onClick = { onRepoClick(repo) },
+            )
+        }
+        fallback.forEach { name ->
+            ProvenancePill(text = name, icon = "•", onClick = null)
+        }
+    }
+}
+
+@Composable
+private fun ProvenancePill(text: String, icon: String, onClick: (() -> Unit)?) {
+    val shape = RoundedCornerShape(6.dp)
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = shape,
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+    ) {
+        Text(
+            text = "$icon $text",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
     }
 }
 

@@ -13,6 +13,7 @@ import com.recve.app.data.remote.OsvPackage
 import com.recve.app.data.remote.OsvQueryRequest
 import com.recve.app.data.remote.OsvVuln
 import com.recve.app.domain.model.Ecosystem
+import com.recve.app.domain.model.VulnSource
 import com.recve.app.domain.model.Vulnerability
 import com.recve.app.domain.ranking.CvssCalculator
 import com.recve.app.domain.ranking.RankingEngine
@@ -123,15 +124,27 @@ class VulnRepository(
 
         val packageBase = packageBase(packages)
         val productBase = products.flatMap { item ->
-            runCatching { item.cpeName?.let { productBase(it) } ?: emptyList() }
-                .getOrDefault(emptyList())
+            runCatching {
+                item.cpeName?.let { cpe ->
+                    productBase(cpe).map { it.copy(sources = listOf(item.toProductSource())) }
+                } ?: emptyList()
+            }.getOrDefault(emptyList())
         }
 
-        val base = (packageBase + productBase).distinctBy { it.id }
-        return rank(base)
+        // One CVE can surface from several packages, repos or products — merge their
+        // provenance instead of dropping duplicates, so a card can show every repo it hits.
+        val merged = (packageBase + productBase)
+            .groupBy { it.id }
+            .map { (_, group) ->
+                group.first().copy(sources = group.flatMap { it.sources }.distinct())
+            }
+        return rank(merged)
     }
 
-    /** Resolve many PACKAGE watch items through OSV querybatch + parallel detail hydration. */
+    /**
+     * Resolve many PACKAGE watch items through OSV querybatch + parallel detail hydration,
+     * tagging each resulting vulnerability with the watch items (package + repo) it came from.
+     */
     private suspend fun packageBase(packages: List<WatchItemEntity>): List<Vulnerability> {
         if (packages.isEmpty()) return emptyList()
 
@@ -142,26 +155,48 @@ class VulnRepository(
             )
         }
 
-        // querybatch caps at 1000 queries per request.
-        val ids = LinkedHashSet<String>()
+        // vuln id -> the watch items it affects. querybatch is positional: results[i] ↔ queries[i],
+        // so we can map each affected id back to the originating package/repo.
+        val idToItems = LinkedHashMap<String, MutableList<WatchItemEntity>>()
+        var offset = 0
         queries.chunked(OSV_BATCH_MAX).forEach { chunk ->
-            runCatching { osv.queryBatch(OsvBatchRequest(chunk)) }
-                .getOrNull()
-                ?.results
-                ?.forEach { result -> result.vulns.forEach { ids.add(it.id) } }
+            val results = runCatching { osv.queryBatch(OsvBatchRequest(chunk)) }.getOrNull()?.results
+            results?.forEachIndexed { i, result ->
+                val item = packages[offset + i]
+                result.vulns.forEach { stub ->
+                    idToItems.getOrPut(stub.id) { mutableListOf() }.add(item)
+                }
+            }
+            offset += chunk.size
         }
-        if (ids.isEmpty()) return emptyList()
+        if (idToItems.isEmpty()) return emptyList()
 
-        // Hydrate each unique id once, with bounded concurrency.
+        // Hydrate each unique id once, with bounded concurrency, attaching its sources.
         val gate = Semaphore(OSV_HYDRATE_CONCURRENCY)
         return coroutineScope {
-            ids.map { id ->
+            idToItems.entries.map { (id, srcItems) ->
                 async {
                     gate.withPermit { runCatching { osv.vuln(id) }.getOrNull() }
+                        ?.toBase()
+                        ?.copy(sources = srcItems.map { it.toPackageSource() })
                 }
             }.awaitAll()
-        }.filterNotNull().map { it.toBase() }
+        }.filterNotNull()
     }
+
+    private fun WatchItemEntity.toPackageSource() = VulnSource(
+        ecosystem = Ecosystem.fromName(ecosystem),
+        name = packageName,
+        version = version,
+        repo = sourceRepo.ifBlank { null },
+    )
+
+    private fun WatchItemEntity.toProductSource() = VulnSource(
+        ecosystem = null,
+        name = displayName ?: packageName,
+        version = version,
+        repo = null,
+    )
 
     // --- shared ranking ------------------------------------------------------
 

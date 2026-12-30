@@ -82,11 +82,12 @@ class VulnRepositoryFeedTest {
         override suspend fun deleteById(id: Long) {}
     }
 
-    private fun pkg(name: String) = WatchItemEntity(
+    private fun pkg(name: String, repo: String = "") = WatchItemEntity(
         ecosystem = "NPM",
         packageName = name,
         version = "1.0.0",
         kind = WatchKind.PACKAGE,
+        sourceRepo = repo,
     )
 
     private fun vuln(id: String, cve: String) = OsvVuln(id = id, summary = id, aliases = listOf(cve))
@@ -107,12 +108,24 @@ class VulnRepositoryFeedTest {
         )
         val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, NoopDao, null)
 
-        val feed = repo.feed(listOf(pkg("left-pad"), pkg("lodash"), pkg("express")))
+        val feed = repo.feed(
+            listOf(
+                pkg("left-pad", repo = "acme/web"),
+                pkg("lodash", repo = "acme/api"),
+                pkg("express", repo = "acme/api"),
+            ),
+        )
 
         assertEquals("one batch call for 3 packages", 1, osv.batchCalls.get())
         assertEquals("each unique id hydrated once", listOf("GHSA-a", "GHSA-b"), osv.hydrated.sorted())
         assertEquals("deduped to two vulns", 2, feed.size)
         assertTrue(feed.any { it.id == "GHSA-a" } && feed.any { it.id == "GHSA-b" })
+
+        // Provenance: GHSA-a comes from two packages across two repos; merged, not dropped.
+        val a = feed.first { it.id == "GHSA-a" }
+        assertEquals("GHSA-a attributed to both source packages", 2, a.sources.size)
+        assertEquals(setOf("acme/web", "acme/api"), a.sources.mapNotNull { it.repo }.toSet())
+        assertEquals(setOf("left-pad", "lodash"), a.sources.map { it.name }.toSet())
     }
 
     @Test
