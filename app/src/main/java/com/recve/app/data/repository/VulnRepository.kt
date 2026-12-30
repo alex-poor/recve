@@ -148,7 +148,21 @@ class VulnRepository(
     private suspend fun packageBase(packages: List<WatchItemEntity>): List<Vulnerability> {
         if (packages.isEmpty()) return emptyList()
 
-        val queries = packages.map { item ->
+        // Collapse identical (ecosystem, name, version) packages into a single OSV query: a
+        // shared dependency tracked across many repos is queried once, then fanned back out to
+        // every source so provenance is preserved. Halves+ the query volume for large imports.
+        val groups = LinkedHashMap<String, MutableList<WatchItemEntity>>()
+        packages.forEach { item ->
+            val name = item.packageName.trim()
+            val version = item.version?.trim()?.ifBlank { null }
+            val osvEcosystem = Ecosystem.fromName(item.ecosystem).osv
+            val key = "$osvEcosystem\u0000$name\u0000${version.orEmpty()}"
+            groups.getOrPut(key) { mutableListOf() }.add(item)
+        }
+
+        val groupItems = groups.values.toList()
+        val queries = groupItems.map { group ->
+            val item = group.first()
             OsvQueryRequest(
                 version = item.version?.trim()?.ifBlank { null },
                 pkg = OsvPackage(name = item.packageName.trim(), ecosystem = Ecosystem.fromName(item.ecosystem).osv),
@@ -156,15 +170,15 @@ class VulnRepository(
         }
 
         // vuln id -> the watch items it affects. querybatch is positional: results[i] ↔ queries[i],
-        // so we can map each affected id back to the originating package/repo.
+        // so we fan each affected id back to every item in that query's group (all its repos).
         val idToItems = LinkedHashMap<String, MutableList<WatchItemEntity>>()
         var offset = 0
         queries.chunked(OSV_BATCH_MAX).forEach { chunk ->
             val results = runCatching { osv.queryBatch(OsvBatchRequest(chunk)) }.getOrNull()?.results
             results?.forEachIndexed { i, result ->
-                val item = packages[offset + i]
+                val items = groupItems[offset + i]
                 result.vulns.forEach { stub ->
-                    idToItems.getOrPut(stub.id) { mutableListOf() }.add(item)
+                    idToItems.getOrPut(stub.id) { mutableListOf() }.addAll(items)
                 }
             }
             offset += chunk.size
