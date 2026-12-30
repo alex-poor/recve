@@ -42,6 +42,13 @@ object ServiceLocator {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                // Generic UA — identifies the app without leaking anything user-specific.
+                val request = chain.request().newBuilder()
+                    .header("User-Agent", "recve/${BuildConfig.VERSION_NAME} (Android)")
+                    .build()
+                chain.proceed(request)
+            }
             .addInterceptor(
                 HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC },
             )
