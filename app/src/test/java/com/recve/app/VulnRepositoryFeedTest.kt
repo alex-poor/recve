@@ -98,6 +98,8 @@ class VulnRepositoryFeedTest {
         override suspend fun getAll(): List<WatchItemEntity> = emptyList()
         override suspend fun insert(item: WatchItemEntity): Long = 0
         override suspend fun deleteById(id: Long) {}
+        override suspend fun deleteBySourceRepo(repo: String): Int = 0
+        override suspend fun deleteImportedReposNotIn(keepRepos: List<String>): Int = 0
     }
 
     private fun pkg(name: String, repo: String = "") = WatchItemEntity(

@@ -29,6 +29,7 @@ data class ImportResult(
     val packagesFound: Int,
     val reposProcessed: Int,
     val reposSkipped: Int,
+    val removed: Int = 0,
 )
 
 /**
@@ -102,13 +103,24 @@ class GithubRepository(
         )
     }
 
+    /**
+     * Import (and re-sync) the selected repos' dependencies.
+     *
+     * Each repo is **replaced**: its existing rows are removed and re-inserted from the current
+     * SBOM, so changed or removed dependencies don't leave stale entries. A repo whose SBOM can't
+     * be fetched (no dependency graph, transient error) is left untouched rather than wiped.
+     * Finally, imported rows for repos no longer in [accessibleRepos] are pruned. Manually-added
+     * items and NVD products (sourceRepo = "") are never affected.
+     */
     suspend fun importRepos(
         fullNames: List<String>,
+        accessibleRepos: List<String> = emptyList(),
         onProgress: (String) -> Unit = {},
     ): ImportResult {
         val auth = bearer()
         var skipped = 0
         var added = 0
+        var removed = 0
         var packagesFound = 0
 
         for (fullName in fullNames) {
@@ -125,6 +137,8 @@ class GithubRepository(
                 skipped++
                 continue
             }
+            // Replace this repo's rows so removed/changed deps don't linger.
+            val oldCount = watchDao.deleteBySourceRepo(fullName)
             // Dedup within a repo; the same package in another repo is tracked separately so
             // the feed can attribute each vulnerability to every repo it affects.
             val candidates = LinkedHashSet<WatchCandidate>()
@@ -141,6 +155,7 @@ class GithubRepository(
                 candidates += parsed.copy(version = version)
             }
             packagesFound += candidates.size
+            var insertedThisRepo = 0
             for (c in candidates) {
                 val rowId = watchDao.insert(
                     WatchItemEntity(
@@ -150,8 +165,18 @@ class GithubRepository(
                         sourceRepo = fullName,
                     ),
                 )
-                if (rowId != -1L) added++
+                if (rowId != -1L) {
+                    added++
+                    insertedThisRepo++
+                }
             }
+            // Count only a genuine net reduction for this repo, not the replace churn.
+            removed += maxOf(0, oldCount - insertedThisRepo)
+        }
+
+        // Drop rows for repos the app can no longer see (removed from the installation).
+        if (accessibleRepos.isNotEmpty()) {
+            removed += watchDao.deleteImportedReposNotIn(accessibleRepos)
         }
 
         return ImportResult(
@@ -159,6 +184,7 @@ class GithubRepository(
             packagesFound = packagesFound,
             reposProcessed = fullNames.size - skipped,
             reposSkipped = skipped,
+            removed = removed,
         )
     }
 

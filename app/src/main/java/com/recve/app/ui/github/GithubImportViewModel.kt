@@ -126,7 +126,10 @@ class GithubImportViewModel : ViewModel() {
         viewModelScope.launch {
             _state.value = GithubUiState.Importing("")
             runCatching {
-                repo.importRepos(s.selected.toList()) { name ->
+                repo.importRepos(
+                    fullNames = s.selected.toList(),
+                    accessibleRepos = s.repos.map { it.fullName },
+                ) { name ->
                     _state.value = GithubUiState.Importing(name)
                 }
             }

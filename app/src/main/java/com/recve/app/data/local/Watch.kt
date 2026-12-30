@@ -57,6 +57,17 @@ interface WatchDao {
 
     @Query("DELETE FROM watch_items WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    /** Remove all imported rows for one repo (used to replace a repo's deps on re-import). */
+    @Query("DELETE FROM watch_items WHERE sourceRepo = :repo")
+    suspend fun deleteBySourceRepo(repo: String): Int
+
+    /**
+     * Remove imported rows whose repo is no longer accessible. Manually-added items and NVD
+     * products (sourceRepo = "") are never touched.
+     */
+    @Query("DELETE FROM watch_items WHERE sourceRepo != '' AND sourceRepo NOT IN (:keepRepos)")
+    suspend fun deleteImportedReposNotIn(keepRepos: List<String>): Int
 }
 
 @Database(entities = [WatchItemEntity::class], version = 3, exportSchema = false)
