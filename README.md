@@ -116,7 +116,7 @@ work           WorkManager periodic refresh + local notifications (no FCM)
 - [x] OSV package matching, EPSS + KEV ranking
 - [x] GitHub dependency-graph import (device-flow OAuth)
 - [x] Hybrid NVD/CPE product matching
-- [ ] Encrypt the GitHub token at rest (Android Keystore)
+- [x] Encrypt the GitHub token at rest (AES-256-GCM, AndroidKeyStore)
 - [ ] CVSS v4.0 scoring
 - [ ] "New since last seen" diffing surfaced in the Feed
 - [ ] F-Droid submission

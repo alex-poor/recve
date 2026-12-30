@@ -23,5 +23,5 @@ Out of scope:
 ## Note on data
 
 recve only talks to OSV, NVD, FIRST, CISA and (if you connect it) GitHub. It sends no telemetry and
-has no backend. The GitHub token is stored in app-private storage; encrypting it at rest is on the
-roadmap.
+has no backend. The GitHub token is encrypted at rest with an AES-256-GCM key in the AndroidKeyStore
+(hardware-backed where available); the key never leaves the Keystore.
