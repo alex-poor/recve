@@ -64,12 +64,13 @@ class GithubImportViewModel : ViewModel() {
         pollJob?.cancel()
         pollJob = viewModelScope.launch {
             var interval = code.interval.coerceAtLeast(1)
+            var consecutiveErrors = 0
             val deadline = System.currentTimeMillis() + code.expiresIn * 1000L
             while (System.currentTimeMillis() < deadline) {
                 delay(interval * 1000L)
                 when (val result = repo.poll(code.deviceCode)) {
                     is PollResult.Success -> { loadRepos(); return@launch }
-                    is PollResult.Pending -> Unit
+                    is PollResult.Pending -> consecutiveErrors = 0
                     is PollResult.SlowDown -> interval = result.interval.coerceAtLeast(interval + 5)
                     is PollResult.Denied -> {
                         _state.value = GithubUiState.Error("Authorization was denied.")
@@ -80,8 +81,13 @@ class GithubImportViewModel : ViewModel() {
                         return@launch
                     }
                     is PollResult.Error -> {
-                        _state.value = GithubUiState.Error(result.message)
-                        return@launch
+                        // Transient (e.g. the app was network-restricted while backgrounded for
+                        // authorization). Keep waiting and retry rather than aborting the flow;
+                        // only give up after many consecutive failures.
+                        if (++consecutiveErrors >= MAX_CONSECUTIVE_POLL_ERRORS) {
+                            _state.value = GithubUiState.Error(result.message)
+                            return@launch
+                        }
                     }
                 }
             }
@@ -147,5 +153,10 @@ class GithubImportViewModel : ViewModel() {
     fun reset() {
         pollJob?.cancel()
         if (repo.isSignedIn()) loadRepos() else _state.value = GithubUiState.SignedOut
+    }
+
+    private companion object {
+        /** Tolerate transient network failures while polling before giving up (~1–2 min). */
+        private const val MAX_CONSECUTIVE_POLL_ERRORS = 15
     }
 }
