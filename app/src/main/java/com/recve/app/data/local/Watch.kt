@@ -25,7 +25,7 @@ object WatchKind {
  */
 @Entity(
     tableName = "watch_items",
-    indices = [Index(value = ["ecosystem", "packageName", "version"], unique = true)],
+    indices = [Index(value = ["ecosystem", "packageName", "version", "sourceRepo"], unique = true)],
 )
 data class WatchItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -35,6 +35,12 @@ data class WatchItemEntity(
     val kind: String = WatchKind.PACKAGE,
     val cpeName: String? = null,
     val displayName: String? = null,
+    /**
+     * GitHub repo ("owner/name") this item was imported from; empty for items added
+     * manually or for NVD products. Part of the unique index so the same package can be
+     * tracked once per repo it appears in (powers the feed's repo provenance + filter).
+     */
+    val sourceRepo: String = "",
     val addedAt: Long = System.currentTimeMillis(),
 )
 
@@ -53,7 +59,7 @@ interface WatchDao {
     suspend fun deleteById(id: Long)
 }
 
-@Database(entities = [WatchItemEntity::class], version = 2, exportSchema = false)
+@Database(entities = [WatchItemEntity::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun watchDao(): WatchDao
 }

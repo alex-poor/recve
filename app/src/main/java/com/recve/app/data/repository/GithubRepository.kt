@@ -79,8 +79,9 @@ class GithubRepository(
         onProgress: (String) -> Unit = {},
     ): ImportResult {
         val auth = bearer()
-        val candidates = LinkedHashSet<WatchCandidate>()
         var skipped = 0
+        var added = 0
+        var packagesFound = 0
 
         for (fullName in fullNames) {
             onProgress(fullName)
@@ -96,24 +97,32 @@ class GithubRepository(
                 skipped++
                 continue
             }
+            // Dedup within a repo; the same package in another repo is tracked separately so
+            // the feed can attribute each vulnerability to every repo it affects.
+            val candidates = LinkedHashSet<WatchCandidate>()
             sbom.sbom.packages.forEach { pkg ->
                 val locator = pkg.externalRefs
                     .firstOrNull { it.referenceType.equals("purl", ignoreCase = true) }
                     ?.referenceLocator
                 Purl.parse(locator)?.let { candidates += it }
             }
+            packagesFound += candidates.size
+            for (c in candidates) {
+                val rowId = watchDao.insert(
+                    WatchItemEntity(
+                        ecosystem = c.ecosystem.name,
+                        packageName = c.name,
+                        version = c.version,
+                        sourceRepo = fullName,
+                    ),
+                )
+                if (rowId != -1L) added++
+            }
         }
 
-        var added = 0
-        for (c in candidates) {
-            val rowId = watchDao.insert(
-                WatchItemEntity(ecosystem = c.ecosystem.name, packageName = c.name, version = c.version),
-            )
-            if (rowId != -1L) added++
-        }
         return ImportResult(
             added = added,
-            packagesFound = candidates.size,
+            packagesFound = packagesFound,
             reposProcessed = fullNames.size - skipped,
             reposSkipped = skipped,
         )
