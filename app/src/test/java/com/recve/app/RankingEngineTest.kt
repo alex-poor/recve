@@ -44,7 +44,7 @@ class RankingEngineTest {
     @Test
     fun reasonPrioritisesKevThenEpssThenSeverity() {
         assertEquals(
-            "Actively exploited — on CISA KEV",
+            "Actively exploited — on a KEV list",
             RankingEngine.reason(cvss = 4.0, epss = 0.9, inKev = true),
         )
         assertEquals(

@@ -12,6 +12,7 @@ import com.recve.app.data.remote.OsvBatchRequest
 import com.recve.app.data.remote.OsvPackage
 import com.recve.app.data.remote.OsvQueryRequest
 import com.recve.app.data.remote.OsvVuln
+import com.recve.app.data.remote.VulnCheckApi
 import com.recve.app.domain.model.Ecosystem
 import com.recve.app.domain.model.VulnSource
 import com.recve.app.domain.model.Vulnerability
@@ -39,8 +40,10 @@ class VulnRepository(
     private val nvd: NvdApi,
     private val epssApi: EpssApi,
     private val kevApi: KevApi,
+    private val vulnCheckApi: VulnCheckApi,
     private val watchDao: WatchDao,
     private val nvdApiKey: String?,
+    private val vulnCheckToken: String?,
 ) {
     val watchItems: Flow<List<WatchItemEntity>> = watchDao.observeAll()
 
@@ -216,7 +219,7 @@ class VulnRepository(
 
     private suspend fun rank(base: List<Vulnerability>): List<Vulnerability> {
         if (base.isEmpty()) return emptyList()
-        val kev = kevSet()
+        val kev = exploitedSet()
 
         val cveIds = base.mapNotNull { it.cveId }.distinct()
         val epssMap: Map<String, Double?> = if (cveIds.isNotEmpty()) {
@@ -253,6 +256,44 @@ class VulnRepository(
         if (fetched.isNotEmpty()) {
             kevCache = fetched
             kevFetchedAt = now
+        }
+        return fetched
+    }
+
+    @Volatile private var vcKevCache: Set<String> = emptySet()
+    @Volatile private var vcKevFetchedAt: Long = 0
+
+    /** The combined known-exploited set: CISA KEV plus (when a token is set) VulnCheck KEV. */
+    private suspend fun exploitedSet(): Set<String> = kevSet() + vulnCheckKevSet()
+
+    /**
+     * VulnCheck Community KEV — broader than CISA KEV. No-ops to an empty set when no token is
+     * configured. Paged through `_meta.total_pages` and cached like CISA KEV.
+     */
+    private suspend fun vulnCheckKevSet(): Set<String> {
+        val token = vulnCheckToken?.trim().orEmpty()
+        if (token.isEmpty()) return emptySet()
+
+        val now = System.currentTimeMillis()
+        if (vcKevCache.isNotEmpty() && now - vcKevFetchedAt < KEV_TTL_MS) return vcKevCache
+
+        val fetched = runCatching {
+            val auth = "Bearer $token"
+            val ids = LinkedHashSet<String>()
+            var page = 1
+            while (page <= VC_MAX_PAGES) {
+                val resp = vulnCheckApi.kev(auth, page = page)
+                resp.data.forEach { ids.addAll(it.cve) }
+                val total = resp.meta?.totalPages ?: page
+                if (page >= total) break
+                page++
+            }
+            ids.toSet()
+        }.getOrDefault(vcKevCache)
+
+        if (fetched.isNotEmpty()) {
+            vcKevCache = fetched
+            vcKevFetchedAt = now
         }
         return fetched
     }
@@ -317,6 +358,9 @@ class VulnRepository(
 
     private companion object {
         private const val KEV_TTL_MS = 6 * 60 * 60 * 1000L
+
+        /** Safety cap on VulnCheck KEV pagination (1000 entries/page). */
+        private const val VC_MAX_PAGES = 50
 
         /** OSV querybatch accepts at most 1000 queries per request. */
         private const val OSV_BATCH_MAX = 1000
