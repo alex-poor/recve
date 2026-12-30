@@ -2,23 +2,28 @@ package com.recve.app.ui.components
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,18 +37,20 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import com.recve.app.domain.format.VulnFormat
 import com.recve.app.domain.model.Tier
 import com.recve.app.domain.model.Vulnerability
 import com.recve.app.domain.ranking.RankingEngine
 
 private fun tierColor(tier: Tier): Color = when (tier) {
-    Tier.CRITICAL -> Color(0xFFF87171)
+    Tier.CRITICAL -> Color(0xFFFB7185)
     Tier.HIGH -> Color(0xFFFB923C)
     Tier.MEDIUM -> Color(0xFFFBBF24)
     Tier.LOW -> Color(0xFF9CA3AF)
     Tier.UNKNOWN -> Color(0xFF6B7280)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VulnCard(
     vuln: Vulnerability,
@@ -52,185 +59,239 @@ fun VulnCard(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val accent = tierColor(vuln.tier)
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .clickable { expanded = !expanded },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = if (vuln.tier == Tier.CRITICAL) BorderStroke(1.dp, accent.copy(alpha = 0.45f)) else null,
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Badge(text = vuln.tier.name, color = tierColor(vuln.tier))
-                Spacer(Modifier.width(8.dp))
-                if (vuln.inKev) {
-                    Badge(text = "KEV", color = Color(0xFFF87171))
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    text = vuln.cveId ?: vuln.id,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "PRIORITY",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                    )
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = "%.0f".format(vuln.importance),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = tierColor(vuln.tier),
-                        )
-                        Text(
-                            text = "/100",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                            modifier = Modifier.padding(start = 1.dp, bottom = 2.dp),
-                        )
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(1f)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Pill(vuln.tier.name, accent)
+                        if (vuln.inKev) Pill("KEV", MaterialTheme.colorScheme.error)
                     }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = vuln.cveId ?: vuln.id,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
+                Spacer(Modifier.width(12.dp))
+                PriorityBadge(score = vuln.importance, color = accent)
             }
 
-            Spacer(Modifier.padding(top = 4.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = RankingEngine.reason(vuln.cvssScore, vuln.epss, vuln.inKev),
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = if (vuln.inKev) tierColor(Tier.CRITICAL)
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                fontWeight = FontWeight.SemiBold,
+                color = if (vuln.inKev) accent else MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Spacer(Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = vuln.summary,
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
 
-            Spacer(Modifier.padding(top = 8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Metric("CVSS", vuln.cvssScore?.let { "%.1f".format(it) } ?: "—")
-                Metric("EPSS", vuln.epss?.let { "%.1f%%".format(it * 100) } ?: "—")
-                Metric("CVSS severity", vuln.severityLabel ?: "—")
-            }
+            Spacer(Modifier.height(14.dp))
+            StatRow(vuln)
 
             ProvenanceRow(vuln, onRepoClick)
 
             AnimatedVisibility(visible = expanded) {
-                Column {
-                    Spacer(Modifier.padding(top = 10.dp))
-                    if (vuln.details.isNotBlank()) {
-                        Text(
-                            text = vuln.details,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                        )
-                    }
-                    if (vuln.affectedRanges.isNotEmpty()) {
-                        Spacer(Modifier.padding(top = 8.dp))
-                        Text(
-                            text = "Affected: " + vuln.affectedRanges.joinToString("  ·  "),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                    vuln.cvssVector?.let {
-                        Spacer(Modifier.padding(top = 6.dp))
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        )
-                    }
-                    if (vuln.references.isNotEmpty()) {
-                        val url = vuln.references.first()
-                        TextButton(onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-                            }
-                        }) {
-                            Text("Open advisory")
-                        }
-                    }
+                ExpandedDetails(vuln) { url ->
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
                 }
             }
         }
     }
 }
 
-/**
- * Shows where this vulnerability comes from: a clickable pill per distinct GitHub repo
- * (tap to filter the feed to that repo). Falls back to the package/product name when the
- * item wasn't imported from a repo, so every card still carries its provenance.
- */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProvenanceRow(vuln: Vulnerability, onRepoClick: (String) -> Unit) {
-    val repos = vuln.sources.mapNotNull { it.repo }.distinct()
-    val fallback = if (repos.isEmpty()) {
-        vuln.sources.map { it.name }.distinct().take(3)
-    } else {
-        emptyList()
-    }
-    if (repos.isEmpty() && fallback.isEmpty()) return
-
-    Spacer(Modifier.padding(top = 8.dp))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        repos.forEach { repo ->
-            ProvenancePill(
-                text = repo.substringAfterLast('/'),
-                icon = "⌥",
-                onClick = { onRepoClick(repo) },
+private fun PriorityBadge(score: Double, color: Color) {
+    Column(horizontalAlignment = Alignment.End) {
+        Text(
+            text = "PRIORITY",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = "%.0f".format(score),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = color,
             )
-        }
-        fallback.forEach { name ->
-            ProvenancePill(text = name, icon = "•", onClick = null)
+            Text(
+                text = "/100",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 1.dp, bottom = 3.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun ProvenancePill(text: String, icon: String, onClick: (() -> Unit)?) {
-    val shape = RoundedCornerShape(6.dp)
+private fun StatRow(vuln: Vulnerability) {
     Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = shape,
-        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth(),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Stat("CVSS", vuln.cvssScore?.let { "%.1f".format(it) } ?: "—")
+            StatDivider()
+            Stat("EPSS", vuln.epss?.let { "%.0f%%".format(it * 100) } ?: "—")
+            StatDivider()
+            Stat("Severity", (vuln.severityLabel ?: "—").replaceFirstChar { it.uppercase() })
+        }
+    }
+}
+
+@Composable
+private fun StatDivider() {
+    Box(
+        Modifier
+            .height(26.dp)
+            .width(1.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant),
+    )
+}
+
+@Composable
+private fun Stat(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            text = "$icon $text",
+            value,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            label,
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProvenanceRow(vuln: Vulnerability, onRepoClick: (String) -> Unit) {
+    val repos = vuln.sources.mapNotNull { it.repo }.distinct()
+    val fallback = if (repos.isEmpty()) vuln.sources.map { it.name }.distinct().take(3) else emptyList()
+    if (repos.isEmpty() && fallback.isEmpty()) return
+
+    Spacer(Modifier.height(12.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        repos.forEach { repo -> OutlinePill(repo.substringAfterLast('/')) { onRepoClick(repo) } }
+        fallback.forEach { name -> OutlinePill(name, null) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExpandedDetails(vuln: Vulnerability, onOpen: (String) -> Unit) {
+    Column {
+        Spacer(Modifier.height(14.dp))
+        if (vuln.details.isNotBlank()) {
+            Text(
+                text = vuln.details,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        val patched = VulnFormat.patchedVersions(vuln.affectedRanges)
+        if (patched.isNotEmpty()) {
+            DetailLabel("Patched in")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                patched.forEach { v ->
+                    Pill(v, MaterialTheme.colorScheme.primary, mono = true)
+                }
+            }
+        }
+
+        VulnFormat.humanizeVector(vuln.cvssVector)?.let { reached ->
+            DetailLabel("How it's reached")
+            Text(
+                text = reached,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+
+        vuln.references.firstOrNull()?.let { url ->
+            Spacer(Modifier.height(12.dp))
+            FilledTonalButton(onClick = { onOpen(url) }) { Text("Open advisory") }
+        }
+    }
+}
+
+@Composable
+private fun DetailLabel(text: String) {
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(6.dp))
+}
+
+/** A small filled status pill (tier, KEV, patched version). */
+@Composable
+private fun Pill(text: String, color: Color, mono: Boolean = false) {
+    Surface(color = color.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+            color = color,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }
 
+/** An outlined, optionally-tappable pill (repo provenance). */
 @Composable
-private fun Badge(text: String, color: Color) {
-    Surface(color = color, shape = RoundedCornerShape(6.dp)) {
+private fun OutlinePill(text: String, onClick: (() -> Unit)?) {
+    Surface(
+        color = Color.Transparent,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+    ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF0B1221),
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
-    }
-}
-
-@Composable
-private fun Metric(label: String, value: String) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }
