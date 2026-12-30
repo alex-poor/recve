@@ -321,7 +321,11 @@ class VulnRepository(
         /** OSV querybatch accepts at most 1000 queries per request. */
         private const val OSV_BATCH_MAX = 1000
 
-        /** Parallel in-flight detail hydrations; bounded to stay polite to OSV. */
-        private const val OSV_HYDRATE_CONCURRENCY = 16
+        /**
+         * Parallel in-flight detail hydrations. Hydration dominates feed-refresh latency, so
+         * this is the main throughput lever; kept bounded to stay polite to OSV. Must not
+         * exceed the OkHttp client's per-host cap (see ServiceLocator) or requests queue.
+         */
+        private const val OSV_HYDRATE_CONCURRENCY = 32
     }
 }
