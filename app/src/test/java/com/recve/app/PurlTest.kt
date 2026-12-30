@@ -3,7 +3,9 @@ package com.recve.app
 import com.recve.app.data.repository.Purl
 import com.recve.app.domain.model.Ecosystem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PurlTest {
@@ -76,5 +78,29 @@ class PurlTest {
     fun nonPurlIsNull() {
         assertNull(Purl.parse("not-a-purl"))
         assertNull(Purl.parse(null))
+    }
+
+    @Test
+    fun concreteVersionsAcceptedRangesRejected() {
+        assertTrue(Purl.isConcreteVersion("1.54.1"))
+        assertTrue(Purl.isConcreteVersion("1.0.0-rc.1"))
+        assertTrue(Purl.isConcreteVersion("0.26.6"))
+        assertFalse(Purl.isConcreteVersion(">= 1.0.0, < 2.0.0"))
+        assertFalse(Purl.isConcreteVersion("^1.0"))
+        assertFalse(Purl.isConcreteVersion("~1.2"))
+        assertFalse(Purl.isConcreteVersion("*"))
+        assertFalse(Purl.isConcreteVersion(""))
+        assertFalse(Purl.isConcreteVersion(null))
+    }
+
+    @Test
+    fun resolveVersionPrefersPurlThenConcreteVersionInfo() {
+        // Pinned purl wins.
+        assertEquals("1.54.1", Purl.resolveVersion("1.54.1", ">= 1.0.0, < 2.0.0"))
+        // No purl version, but lockfile versionInfo is concrete.
+        assertEquals("1.54.1", Purl.resolveVersion(null, "1.54.1"))
+        // Only a manifest range → not trackable (would cause false positives).
+        assertNull(Purl.resolveVersion(null, ">= 1.0.0, < 2.0.0"))
+        assertNull(Purl.resolveVersion(null, null))
     }
 }
