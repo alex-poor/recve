@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Shield -->
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M54,28 L74,36 L74,54 C74,66 65,74 54,79 C43,74 34,66 34,54 L34,36 Z" />
+    <!-- Exclamation mark -->
+    <path
+        android:fillColor="#0B1221"
+        android:pathData="M51,42 h6 v16 h-6 Z" />
+    <path
+        android:fillColor="#0B1221"
+        android:pathData="M51,62 h6 v6 h-6 Z" />
+</vector>

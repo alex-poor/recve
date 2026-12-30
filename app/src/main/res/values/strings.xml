@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">recve</string>
+    <string name="notification_channel_alerts">Vulnerability alerts</string>
+    <string name="notification_channel_alerts_desc">Alerts about important new CVEs affecting your watchlist</string>
+</resources>

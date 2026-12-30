@@ -1,0 +1,69 @@
+package com.recve.app.di
+
+import android.content.Context
+import androidx.room.Room
+import com.recve.app.data.local.AppDatabase
+import com.recve.app.data.remote.EpssApi
+import com.recve.app.data.remote.KevApi
+import com.recve.app.data.remote.OsvApi
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import com.recve.app.data.repository.VulnRepository
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+
+/**
+ * Minimal manual dependency container. Deliberately framework-free (no Hilt/Dagger) to keep
+ * the build simple and the dependency graph obvious for an F-Droid-friendly, auditable app.
+ */
+object ServiceLocator {
+
+    private lateinit var appContext: Context
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+        isLenient = true
+    }
+
+    private val jsonMediaType = "application/json".toMediaType()
+
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .addInterceptor(
+                HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC },
+            )
+            .build()
+    }
+
+    private fun retrofit(baseUrl: String): Retrofit =
+        Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .client(client)
+            .addConverterFactory(json.asConverterFactory(jsonMediaType))
+            .build()
+
+    private val osvApi: OsvApi by lazy {
+        retrofit("https://api.osv.dev/").create(OsvApi::class.java)
+    }
+    private val epssApi: EpssApi by lazy {
+        retrofit("https://api.first.org/").create(EpssApi::class.java)
+    }
+    private val kevApi: KevApi by lazy {
+        retrofit("https://www.cisa.gov/").create(KevApi::class.java)
+    }
+
+    private val database: AppDatabase by lazy {
+        Room.databaseBuilder(appContext, AppDatabase::class.java, "recve.db").build()
+    }
+
+    val repository: VulnRepository by lazy {
+        VulnRepository(osvApi, epssApi, kevApi, database.watchDao())
+    }
+}
