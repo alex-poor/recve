@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.recve.app.domain.model.Tier
 import com.recve.app.domain.model.Vulnerability
+import com.recve.app.domain.ranking.RankingEngine
 
 private fun tierColor(tier: Tier): Color = when (tier) {
     Tier.CRITICAL -> Color(0xFFF87171)
@@ -74,13 +75,37 @@ fun VulnCard(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "%.0f".format(vuln.importance),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = tierColor(vuln.tier),
-                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "PRIORITY",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                    )
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = "%.0f".format(vuln.importance),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = tierColor(vuln.tier),
+                        )
+                        Text(
+                            text = "/100",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                            modifier = Modifier.padding(start = 1.dp, bottom = 2.dp),
+                        )
+                    }
+                }
             }
+
+            Spacer(Modifier.padding(top = 4.dp))
+            Text(
+                text = RankingEngine.reason(vuln.cvssScore, vuln.epss, vuln.inKev),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (vuln.inKev) tierColor(Tier.CRITICAL)
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+            )
 
             Spacer(Modifier.padding(top = 6.dp))
             Text(
@@ -88,11 +113,11 @@ fun VulnCard(
                 style = MaterialTheme.typography.bodyMedium,
             )
 
-            Spacer(Modifier.padding(top = 6.dp))
+            Spacer(Modifier.padding(top = 8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Metric("CVSS", vuln.cvssScore?.let { "%.1f".format(it) } ?: "—")
                 Metric("EPSS", vuln.epss?.let { "%.1f%%".format(it * 100) } ?: "—")
-                Metric("Severity", vuln.severityLabel ?: "—")
+                Metric("CVSS severity", vuln.severityLabel ?: "—")
             }
 
             ProvenanceRow(vuln, onRepoClick)

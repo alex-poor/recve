@@ -28,4 +28,16 @@ object RankingEngine {
         score > 0.0 -> Tier.LOW
         else -> Tier.UNKNOWN
     }
+
+    /**
+     * One-line plain-language reason for the priority, so a card can explain *why* a
+     * CVSS-"critical" advisory may still rank below a lesser-severity but exploited one.
+     */
+    fun reason(cvss: Double?, epss: Double?, inKev: Boolean): String = when {
+        inKev -> "Actively exploited — on CISA KEV"
+        (epss ?: 0.0) >= 0.10 -> "Elevated exploitation probability"
+        (cvss ?: 0.0) >= 7.0 -> "Severe, but no known exploitation"
+        (cvss ?: 0.0) > 0.0 || (epss ?: 0.0) > 0.0 -> "Low exploitation signal"
+        else -> "Not yet scored"
+    }
 }
