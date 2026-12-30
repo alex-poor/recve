@@ -23,6 +23,11 @@ android {
         //   GITHUB_CLIENT_ID=Iv1.xxxxxxxx
         val githubClientId = (project.findProperty("GITHUB_CLIENT_ID") as String?).orEmpty()
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
+
+        // Optional NVD API key — raises rate limit from 5 to 50 requests / 30s.
+        // Set NVD_API_KEY in ~/.gradle/gradle.properties. Not required to build.
+        val nvdApiKey = (project.findProperty("NVD_API_KEY") as String?).orEmpty()
+        buildConfigField("String", "NVD_API_KEY", "\"$nvdApiKey\"")
     }
 
     buildTypes {

@@ -21,6 +21,7 @@ See `domain/ranking/RankingEngine.kt` and `CvssCalculator.kt` (unit-tested).
 ## Data sources
 
 - **[OSV.dev](https://osv.dev/)** — package+version → vulnerabilities, affected-range logic solved. Covers npm, PyPI, Maven, Go, crates.io, RubyGems, NuGet, Packagist, Pub, Hex.
+- **[NVD 2.0](https://nvd.nist.gov/developers)** — products/tools (nginx, OpenSSL, Ubuntu, Docker, OS, hardware) via CPE. Scan tab has a Package/Product toggle; products are searched in the CPE dictionary then matched by `cpeName`. An optional `NVD_API_KEY` (gradle property) raises the rate limit from 5 to 50 req/30s.
 - **FIRST EPSS API** — exploit probability per CVE.
 - **CISA KEV feed** — known-exploited CVE list (cached 6h).
 
@@ -82,7 +83,7 @@ Install on a connected device: `./gradlew installDebug`.
 
 - [x] **GitHub import as the filter source** — device-flow OAuth + dependency-graph SBOM → watchlist. See above.
 - [ ] Encrypt the GitHub token at rest (EncryptedSharedPreferences / Keystore).
-- [ ] **Hybrid matching** — add NVD + CPE so products (nginx, Ubuntu, Docker, OS, hardware) are covered, not just packages.
+- [x] **Hybrid matching** — NVD + CPE for products (nginx, Ubuntu, Docker, OS, hardware), alongside OSV packages. See the Package/Product toggle in the Scan tab.
 - [ ] Watchlist-level "new since last seen" diffing in the UI (worker already tracks it).
 - [ ] CVSS v4.0 scoring.
 - [ ] Optional thin backend (ingest/normalise/rank server-side, push alerts) — migration path kept open.

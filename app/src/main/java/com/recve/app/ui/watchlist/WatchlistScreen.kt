@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.recve.app.data.local.WatchKind
 import com.recve.app.domain.model.Ecosystem
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,15 +79,20 @@ fun WatchlistScreen(
                     modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val isProduct = item.kind == WatchKind.PRODUCT
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = item.packageName + (item.version?.let { " @ $it" } ?: ""),
+                            text = if (isProduct) {
+                                item.displayName ?: item.packageName
+                            } else {
+                                item.packageName + (item.version?.let { " @ $it" } ?: "")
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = Ecosystem.fromName(item.ecosystem).label,
+                            text = if (isProduct) "Product · NVD" else Ecosystem.fromName(item.ecosystem).label,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                         )

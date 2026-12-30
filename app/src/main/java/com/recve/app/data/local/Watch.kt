@@ -11,7 +11,18 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import kotlinx.coroutines.flow.Flow
 
-/** One thing the user is tracking: a package (and optionally a pinned version). */
+/** Whether a watch item is an OSV package or an NVD/CPE product. */
+object WatchKind {
+    const val PACKAGE = "PACKAGE"
+    const val PRODUCT = "PRODUCT"
+}
+
+/**
+ * One thing the user is tracking.
+ *  - PACKAGE: ecosystem + packageName (+ optional version) → OSV.
+ *  - PRODUCT: cpeName identifies the product/version → NVD. ecosystem is "NVD",
+ *    packageName holds "vendor:product", displayName is a friendly title.
+ */
 @Entity(
     tableName = "watch_items",
     indices = [Index(value = ["ecosystem", "packageName", "version"], unique = true)],
@@ -21,6 +32,9 @@ data class WatchItemEntity(
     val ecosystem: String,
     val packageName: String,
     val version: String?,
+    val kind: String = WatchKind.PACKAGE,
+    val cpeName: String? = null,
+    val displayName: String? = null,
     val addedAt: Long = System.currentTimeMillis(),
 )
 
@@ -39,7 +53,7 @@ interface WatchDao {
     suspend fun deleteById(id: Long)
 }
 
-@Database(entities = [WatchItemEntity::class], version = 1, exportSchema = false)
+@Database(entities = [WatchItemEntity::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun watchDao(): WatchDao
 }

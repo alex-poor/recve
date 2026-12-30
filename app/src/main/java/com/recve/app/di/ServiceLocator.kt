@@ -7,8 +7,10 @@ import com.recve.app.data.remote.EpssApi
 import com.recve.app.data.remote.KevApi
 import com.recve.app.data.remote.OsvApi
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import com.recve.app.BuildConfig
 import com.recve.app.data.remote.GithubApi
 import com.recve.app.data.remote.GithubAuthApi
+import com.recve.app.data.remote.NvdApi
 import com.recve.app.data.repository.GithubRepository
 import com.recve.app.data.repository.GithubTokenStore
 import com.recve.app.data.repository.VulnRepository
@@ -62,6 +64,9 @@ object ServiceLocator {
     private val kevApi: KevApi by lazy {
         retrofit("https://www.cisa.gov/").create(KevApi::class.java)
     }
+    private val nvdApi: NvdApi by lazy {
+        retrofit("https://services.nvd.nist.gov/").create(NvdApi::class.java)
+    }
     private val githubAuthApi: GithubAuthApi by lazy {
         retrofit("https://github.com/").create(GithubAuthApi::class.java)
     }
@@ -70,11 +75,21 @@ object ServiceLocator {
     }
 
     private val database: AppDatabase by lazy {
-        Room.databaseBuilder(appContext, AppDatabase::class.java, "recve.db").build()
+        Room.databaseBuilder(appContext, AppDatabase::class.java, "recve.db")
+            // Pre-release: watchlist is cheap to rebuild, so drop on schema change.
+            .fallbackToDestructiveMigration()
+            .build()
     }
 
     val repository: VulnRepository by lazy {
-        VulnRepository(osvApi, epssApi, kevApi, database.watchDao())
+        VulnRepository(
+            osv = osvApi,
+            nvd = nvdApi,
+            epssApi = epssApi,
+            kevApi = kevApi,
+            watchDao = database.watchDao(),
+            nvdApiKey = BuildConfig.NVD_API_KEY,
+        )
     }
 
     private val githubTokenStore: GithubTokenStore by lazy { GithubTokenStore(appContext) }

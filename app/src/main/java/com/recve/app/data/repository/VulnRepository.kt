@@ -2,8 +2,11 @@ package com.recve.app.data.repository
 
 import com.recve.app.data.local.WatchDao
 import com.recve.app.data.local.WatchItemEntity
+import com.recve.app.data.local.WatchKind
 import com.recve.app.data.remote.EpssApi
 import com.recve.app.data.remote.KevApi
+import com.recve.app.data.remote.NvdApi
+import com.recve.app.data.remote.NvdCve
 import com.recve.app.data.remote.OsvApi
 import com.recve.app.data.remote.OsvPackage
 import com.recve.app.data.remote.OsvQueryRequest
@@ -16,19 +19,27 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Single source of truth for vulnerability data. Queries OSV for matches, then enriches
- * each record with EPSS (exploit probability) and CISA KEV (confirmed exploitation) before
- * ranking. The KEV catalogue is cached in memory for [KEV_TTL_MS] to avoid re-downloading it.
+ * Single source of truth for vulnerability data.
+ *
+ *  - PACKAGE watch items resolve through OSV (version-range matching for open-source deps).
+ *  - PRODUCT watch items resolve through NVD by CPE (nginx, OS, Docker, hardware, …).
+ *
+ * Both paths map to [Vulnerability] and share one ranking step: EPSS (exploit probability)
+ * and CISA KEV (confirmed exploitation) enrich each CVE before it is scored by [RankingEngine].
  */
 class VulnRepository(
     private val osv: OsvApi,
+    private val nvd: NvdApi,
     private val epssApi: EpssApi,
     private val kevApi: KevApi,
     private val watchDao: WatchDao,
+    private val nvdApiKey: String?,
 ) {
     val watchItems: Flow<List<WatchItemEntity>> = watchDao.observeAll()
 
     suspend fun watchSnapshot(): List<WatchItemEntity> = watchDao.getAll()
+
+    // --- watchlist mutations -------------------------------------------------
 
     suspend fun addWatch(ecosystem: Ecosystem, name: String, version: String?) {
         watchDao.insert(
@@ -36,13 +47,28 @@ class VulnRepository(
                 ecosystem = ecosystem.name,
                 packageName = name.trim(),
                 version = version?.trim()?.ifBlank { null },
+                kind = WatchKind.PACKAGE,
+            ),
+        )
+    }
+
+    suspend fun addProductWatch(match: CpeMatch) {
+        watchDao.insert(
+            WatchItemEntity(
+                ecosystem = "NVD",
+                packageName = "${match.vendor}:${match.product}",
+                version = match.version,
+                kind = WatchKind.PRODUCT,
+                cpeName = match.cpeName,
+                displayName = match.display,
             ),
         )
     }
 
     suspend fun removeWatch(id: Long) = watchDao.deleteById(id)
 
-    /** Vulnerabilities for a single package+version, ranked by importance. */
+    // --- package (OSV) -------------------------------------------------------
+
     suspend fun lookup(ecosystem: Ecosystem, name: String, version: String?): List<Vulnerability> {
         val resp = osv.query(
             OsvQueryRequest(
@@ -50,24 +76,48 @@ class VulnRepository(
                 pkg = OsvPackage(name = name.trim(), ecosystem = ecosystem.osv),
             ),
         )
-        return enrich(resp.vulns)
+        return rank(resp.vulns.map { it.toBase() })
     }
 
-    /** Aggregated, de-duplicated, ranked feed across every watchlist entry. */
+    // --- product (NVD / CPE) -------------------------------------------------
+
+    suspend fun searchProducts(query: String): List<CpeMatch> {
+        if (query.isBlank()) return emptyList()
+        val resp = nvd.cpes(nvdApiKey?.ifBlank { null }, query.trim())
+        return resp.products
+            .asSequence()
+            .map { it.cpe }
+            .filterNot { it.deprecated }
+            .mapNotNull { Cpe.parse(it) }
+            .distinctBy { it.cpeName }
+            .sortedWith(compareBy({ it.product }, { it.version ?: "" }))
+            .toList()
+    }
+
+    suspend fun productVulns(cpeName: String): List<Vulnerability> {
+        val resp = nvd.cves(nvdApiKey?.ifBlank { null }, cpeName)
+        return rank(resp.vulnerabilities.map { it.cve.toBase() })
+    }
+
+    // --- aggregated feed -----------------------------------------------------
+
     suspend fun feed(items: List<WatchItemEntity>): List<Vulnerability> {
         val all = items.flatMap { item ->
             runCatching {
-                lookup(Ecosystem.fromName(item.ecosystem), item.packageName, item.version)
+                when (item.kind) {
+                    WatchKind.PRODUCT -> item.cpeName?.let { productVulns(it) } ?: emptyList()
+                    else -> lookup(Ecosystem.fromName(item.ecosystem), item.packageName, item.version)
+                }
             }.getOrDefault(emptyList())
         }
         return all.distinctBy { it.id }.sortedByDescending { it.importance }
     }
 
-    private suspend fun enrich(vulns: List<OsvVuln>): List<Vulnerability> {
-        if (vulns.isEmpty()) return emptyList()
+    // --- shared ranking ------------------------------------------------------
 
+    private suspend fun rank(base: List<Vulnerability>): List<Vulnerability> {
+        if (base.isEmpty()) return emptyList()
         val kev = kevSet()
-        val base = vulns.map { it.toBase() }
 
         val cveIds = base.mapNotNull { it.cveId }.distinct()
         val epssMap: Map<String, Double?> = if (cveIds.isNotEmpty()) {
@@ -108,6 +158,8 @@ class VulnRepository(
         return fetched
     }
 
+    // --- mappers -------------------------------------------------------------
+
     private fun OsvVuln.toBase(): Vulnerability {
         val cve = aliases.firstOrNull { it.startsWith("CVE-") }
             ?: id.takeIf { it.startsWith("CVE-") }
@@ -137,7 +189,34 @@ class VulnRepository(
         )
     }
 
-    companion object {
+    private fun NvdCve.toBase(): Vulnerability {
+        val metric = metrics?.cvssMetricV31?.firstOrNull()
+            ?: metrics?.cvssMetricV30?.firstOrNull()
+            ?: metrics?.cvssMetricV2?.firstOrNull()
+        val base = metric?.cvssData?.baseScore
+        val vector = metric?.cvssData?.vectorString
+        val label = metric?.baseSeverity ?: metric?.cvssData?.baseSeverity
+        val desc = descriptions.firstOrNull { it.lang == "en" }?.value
+            ?: descriptions.firstOrNull()?.value
+            ?: id
+        return Vulnerability(
+            id = id,
+            cveId = id,
+            summary = desc.take(160),
+            details = desc,
+            cvssScore = base,
+            cvssVector = vector,
+            severityLabel = label,
+            epss = null,
+            inKev = false,
+            published = published,
+            modified = lastModified,
+            references = references.map { it.url },
+            affectedRanges = emptyList(),
+        )
+    }
+
+    private companion object {
         private const val KEV_TTL_MS = 6 * 60 * 60 * 1000L
     }
 }
