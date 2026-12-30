@@ -36,7 +36,8 @@ class CvssCalculatorTest {
 
     @Test
     fun unparseableReturnsNull() {
-        assertNull(CvssCalculator.baseScore("CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"))
+        // CVSS v2 and nulls are unparseable; v4 is handled by CvssV4 (see CvssV4Test).
+        assertNull(CvssCalculator.baseScore("AV:N/AC:L/Au:N/C:P/I:P/A:P"))
         assertNull(CvssCalculator.baseScore(null))
     }
 }
