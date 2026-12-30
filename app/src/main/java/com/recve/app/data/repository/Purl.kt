@@ -61,4 +61,23 @@ object Purl {
         }
         return WatchCandidate(eco, fullName, version)
     }
+
+    /**
+     * True if [v] is a single concrete version (e.g. "1.54.1", "1.0.0-rc.1"), not a version
+     * range / constraint (">= 1.0.0, < 2.0.0", "^1.0", "~1.2", "*") or blank. Version ranges
+     * cannot be used as a point version in an OSV query.
+     */
+    fun isConcreteVersion(v: String?): Boolean {
+        val s = v?.trim().orEmpty()
+        return s.isNotEmpty() && s.any(Char::isDigit) && s.none { it.isWhitespace() || it in ",<>=^~*|" }
+    }
+
+    /**
+     * The pinned version to track for an SBOM entry: the purl's own version if concrete, else a
+     * concrete `versionInfo` (lockfile resolution), else null. Returning null means the entry is
+     * only a manifest range — tracking it version-less would make OSV report every historical
+     * CVE for the package (false positives), so the importer skips it.
+     */
+    fun resolveVersion(purlVersion: String?, versionInfo: String?): String? =
+        purlVersion?.takeIf { isConcreteVersion(it) } ?: versionInfo?.takeIf { isConcreteVersion(it) }
 }

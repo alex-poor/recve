@@ -132,7 +132,13 @@ class GithubRepository(
                 val locator = pkg.externalRefs
                     .firstOrNull { it.referenceType.equals("purl", ignoreCase = true) }
                     ?.referenceLocator
-                Purl.parse(locator)?.let { candidates += it }
+                val parsed = Purl.parse(locator) ?: return@forEach
+                // Require a concrete version: GitHub's SBOM lists a dependency both as a pinned
+                // lockfile entry (pkg:cargo/tokio@1.54.1) and as a manifest range
+                // (pkg:cargo/tokio, versionInfo ">= 1.0.0, < 2.0.0"). Importing the latter
+                // version-less made OSV report every historical CVE for the package.
+                val version = Purl.resolveVersion(parsed.version, pkg.versionInfo) ?: return@forEach
+                candidates += parsed.copy(version = version)
             }
             packagesFound += candidates.size
             for (c in candidates) {
