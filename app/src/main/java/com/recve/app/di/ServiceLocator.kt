@@ -45,7 +45,7 @@ object ServiceLocator {
         OkHttpClient.Builder()
             // Feed refresh hydrates many OSV vuln records in parallel; the default per-host
             // cap of 5 would serialise them, so raise it to match OSV_HYDRATE_CONCURRENCY.
-            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 32 })
             .addInterceptor { chain ->
                 // Generic UA — identifies the app without leaking anything user-specific.
                 val request = chain.request().newBuilder()
