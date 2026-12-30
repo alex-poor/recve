@@ -40,6 +40,31 @@ work/         WorkManager periodic refresh + local notification (no FCM)
 
 No Firebase / Google Play Services / FCM — kept deliberately FOSS for F-Droid.
 
+## GitHub import (device-flow)
+
+Connect a GitHub account (Watchlist → **Import from GitHub**) to auto-populate the watchlist
+from your repos' dependency graphs:
+
+1. Device-flow OAuth — no client secret on device. You enter a code at `github.com/login/device`.
+2. The app lists your repos; you pick which to import.
+3. For each, it reads `GET /repos/{owner}/{repo}/dependency-graph/sbom` (SPDX), maps each
+   package's purl → an OSV `(ecosystem, name, version)` watch item, de-dupes, and inserts.
+
+Your own OSV + EPSS + KEV ranking then runs over the imported stack.
+
+**Setup (one-time):** register a GitHub **OAuth App** (Settings → Developer settings → OAuth Apps)
+with *Enable Device Flow* ticked, then build with the client id (it is not a secret):
+
+```fish
+# ~/.gradle/gradle.properties  (or the project gradle.properties)
+echo 'GITHUB_CLIENT_ID=Iv1.xxxxxxxxxxxx' >> ~/.gradle/gradle.properties
+```
+
+Requested scope is `repo read:org` (needed to read private-repo dependency graphs). Without a
+client id the import screen shows a "not configured" message; the rest of the app is unaffected.
+
+Token storage is app-private SharedPreferences for v0.1 — see roadmap for encrypt-at-rest.
+
 ## Building
 
 This machine has only JDK 27, which AGP/Gradle don't support yet. Build with JDK 17–21:
@@ -55,13 +80,8 @@ Install on a connected device: `./gradlew installDebug`.
 
 ## Roadmap
 
-- [ ] **GitHub import as the filter source** — connect a GitHub account and auto-populate the
-      watchlist from the user's repos. Use the dependency-graph SBOM endpoint
-      (`GET /repos/{owner}/{repo}/dependency-graph/sbom`, SPDX) → map each SPDX package to an
-      OSV `(ecosystem, name, version)` watch item. Keeps our own OSV+EPSS+KEV ranking as the
-      differentiator rather than deferring to GitHub's own alerts. Auth: OAuth device-flow
-      (fits a no-backend F-Droid app) or a fine-grained PAT; **auth method is an open decision.**
-      Seam: add a `WatchSource` abstraction alongside the manual entry path.
+- [x] **GitHub import as the filter source** — device-flow OAuth + dependency-graph SBOM → watchlist. See above.
+- [ ] Encrypt the GitHub token at rest (EncryptedSharedPreferences / Keystore).
 - [ ] **Hybrid matching** — add NVD + CPE so products (nginx, Ubuntu, Docker, OS, hardware) are covered, not just packages.
 - [ ] Watchlist-level "new since last seen" diffing in the UI (worker already tracks it).
 - [ ] CVSS v4.0 scoring.

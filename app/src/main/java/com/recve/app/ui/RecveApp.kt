@@ -21,6 +21,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.recve.app.ui.feed.FeedScreen
+import com.recve.app.ui.github.GithubImportScreen
 import com.recve.app.ui.search.SearchScreen
 import com.recve.app.ui.watchlist.WatchlistScreen
 
@@ -65,7 +66,12 @@ fun RecveApp() {
         ) {
             composable(Dest.Feed.route) { FeedScreen() }
             composable(Dest.Search.route) { SearchScreen() }
-            composable(Dest.Watchlist.route) { WatchlistScreen() }
+            composable(Dest.Watchlist.route) {
+                WatchlistScreen(onOpenGithubImport = { nav.navigate("github") })
+            }
+            composable("github") {
+                GithubImportScreen(onBack = { nav.popBackStack() })
+            }
         }
     }
 }

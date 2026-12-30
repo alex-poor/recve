@@ -17,6 +17,12 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         vectorDrawables { useSupportLibrary = true }
+
+        // OAuth App client id for GitHub device-flow. NOT a secret (device flow needs none).
+        // Set it in ~/.gradle/gradle.properties or the project gradle.properties:
+        //   GITHUB_CLIENT_ID=Iv1.xxxxxxxx
+        val githubClientId = (project.findProperty("GITHUB_CLIENT_ID") as String?).orEmpty()
+        buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
     }
 
     buildTypes {
@@ -42,6 +48,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {
