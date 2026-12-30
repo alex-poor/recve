@@ -61,6 +61,12 @@ fun GithubImportScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                actions = {
+                    // Only meaningful once a GitHub token exists (signed-in states).
+                    if (state is GithubUiState.Repos || state is GithubUiState.NotInstalled) {
+                        TextButton(onClick = viewModel::signOut) { Text("Sign out") }
+                    }
+                },
             )
         },
     ) { padding ->
