@@ -1,90 +1,127 @@
+<div align="center">
+
 # recve
 
-An Android app that pulls authoritative CVE data, lets you declare the exact
-tech/libraries/versions you depend on, and shows you only the vulnerabilities that
-actually matter — ranked by *evidence of exploitation*, not just raw severity.
+### The CVE feed that only shows you what actually matters.
 
-> Status: **v0.1 MVP** — package-ecosystem matching via OSV, enriched with EPSS and CISA KEV.
+Pick the tech you actually use — packages, libraries, frameworks, tools, operating systems —
+and get a single, ranked view of the vulnerabilities that threaten *your* stack, with the noise
+stripped out.
 
-## Why ranking, not just a feed
+[![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Android-3DDC84.svg)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF.svg)
+![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4.svg)
+![minSdk](https://img.shields.io/badge/minSdk-26-informational.svg)
+![Status](https://img.shields.io/badge/status-pre--release-orange.svg)
 
-"Most important CVEs relevant to you" is computed from three authoritative signals:
+</div>
 
-| Signal | Source | Meaning | Weight |
-|-------|--------|---------|-------:|
-| CVSS base | OSV (CVSS v3.x vector, scored on-device) | severity magnitude | 45 |
-| EPSS | [FIRST.org](https://www.first.org/epss/) | probability of exploitation in next 30 days | 40 |
-| CISA KEV | [CISA catalogue](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | confirmed exploited in the wild | +15, forces CRITICAL |
+---
 
-See `domain/ranking/RankingEngine.kt` and `CvssCalculator.kt` (unit-tested).
+## Why recve?
+
+A new CVE drops every few minutes. Almost none of them affect you. The ones that do are buried
+under thousands that don't — and a raw CVSS score of 9.8 tells you nothing about whether anyone
+is *actually* exploiting it.
+
+**recve answers one question: _of everything disclosed, what should I care about right now?_**
+
+- 🎯 **Scoped to your stack.** Track packages (npm, PyPI, Maven, Go, crates.io, …) *and* products
+  (nginx, OpenSSL, Ubuntu, Docker, hardware). Version-aware — "affects your 3.5.7", not "there exists a CVE".
+- 🔥 **Ranked by real-world risk, not just severity.** Confirmed exploitation (CISA KEV) and exploit
+  probability (FIRST EPSS) outweigh raw CVSS. The thing being exploited *today* floats to the top.
+- 🐙 **Import your whole stack from GitHub.** One tap reads your repos' dependency graphs and builds
+  your watchlist for you.
+- 🔔 **Tells you when it changes.** Background checks raise a notification when something newly
+  critical shows up — no account, no server, no tracking.
+- 🆓 **Free, open source, and private.** Everything runs on-device. No Firebase, no Play Services,
+  no analytics. Built to pass F-Droid's inclusion criteria.
+
+> **Status:** early pre-release (v0.1). Core loop works end-to-end; see the [roadmap](#roadmap).
+
+## How "importance" is calculated
+
+Every CVE is scored 0–100 from three authoritative signals, then bucketed into a tier:
+
+| Signal | Source | What it tells you | Weight |
+|-------|--------|-------------------|-------:|
+| **CISA KEV** | [CISA catalogue](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | It is being exploited **right now** | +15 → forces CRITICAL |
+| **EPSS** | [FIRST.org](https://www.first.org/epss/) | Probability of exploitation in 30 days | 40 |
+| **CVSS base** | CVSS v3.x vector, scored on-device | Technical severity | 45 |
+
+The weighting is deliberate: a 7.5 that's actively exploited should outrank a 9.8 that nobody has
+ever touched. Logic lives in [`RankingEngine`](app/src/main/java/com/recve/app/domain/ranking/RankingEngine.kt)
+and [`CvssCalculator`](app/src/main/java/com/recve/app/domain/ranking/CvssCalculator.kt) (both unit-tested).
 
 ## Data sources
 
-- **[OSV.dev](https://osv.dev/)** — package+version → vulnerabilities, affected-range logic solved. Covers npm, PyPI, Maven, Go, crates.io, RubyGems, NuGet, Packagist, Pub, Hex.
-- **[NVD 2.0](https://nvd.nist.gov/developers)** — products/tools (nginx, OpenSSL, Ubuntu, Docker, OS, hardware) via CPE. Scan tab has a Package/Product toggle; products are searched in the CPE dictionary then matched by `cpeName`. An optional `NVD_API_KEY` (gradle property) raises the rate limit from 5 to 50 req/30s.
-- **FIRST EPSS API** — exploit probability per CVE.
-- **CISA KEV feed** — known-exploited CVE list (cached 6h).
+| Source | Role |
+|--------|------|
+| [**OSV.dev**](https://osv.dev/) | Open-source package → vulnerabilities, with version-range matching solved |
+| [**NVD 2.0**](https://nvd.nist.gov/developers) | Products/tools/OS via CPE (what OSV doesn't cover) |
+| [**FIRST EPSS**](https://www.first.org/epss/) | Daily exploit-probability score per CVE |
+| [**CISA KEV**](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Authoritative "exploited in the wild" list |
+
+## Screens
+
+- **Scan** — pick a package *or* search for a product/version, see its ranked CVEs, add it to your watchlist.
+- **Feed** — every important CVE across everything you track, highest-risk first.
+- **Watching** — your tracked stack; import from GitHub here.
+
+_(Screenshots coming once the first signed build is out.)_
+
+## Build it
+
+Requirements: Android SDK, and a **JDK 17–21** to launch Gradle (JDK 24+ is not yet supported by AGP).
+
+```bash
+git clone https://github.com/alex-poor/recve.git
+cd recve
+./gradlew assembleDebug        # or: ./gradlew installDebug  (device attached)
+```
+
+Two optional, **non-secret** build inputs (set in `~/.gradle/gradle.properties`):
+
+```properties
+# Enables GitHub import (register an OAuth App with "Enable Device Flow" ticked)
+GITHUB_CLIENT_ID=Iv1.xxxxxxxxxxxx
+# Raises the NVD rate limit from 5 to 50 requests / 30s
+NVD_API_KEY=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+```
+
+The app works without either — GitHub import simply shows a "not configured" message.
 
 ## Architecture
 
-Single-module, MVVM, framework-free DI (`di/ServiceLocator.kt`) to stay simple and auditable for F-Droid.
+Single module, MVVM, framework-free DI — intentionally simple and auditable for a security tool.
 
 ```
-data/remote   Retrofit interfaces + kotlinx.serialization models (OSV, EPSS, KEV)
-data/local    Room watchlist (the only persisted state)
-data/repository  VulnRepository — query → enrich → rank
-domain/model  Ecosystem, Vulnerability, Tier
-domain/ranking  CvssCalculator, RankingEngine
-ui/           Compose: Feed / Scan / Watchlist + VulnCard
-work/         WorkManager periodic refresh + local notification (no FCM)
+data/remote    Retrofit + kotlinx.serialization clients: OSV, NVD, EPSS, CISA KEV, GitHub
+data/local     Room watchlist (the only persisted state)
+data/repository VulnRepository (query → enrich → rank), GitHub import, purl/CPE parsers
+domain         Ecosystem, Vulnerability, Tier; CvssCalculator, RankingEngine
+ui             Compose: Feed / Scan / Watching + GitHub import
+work           WorkManager periodic refresh + local notifications (no FCM)
 ```
-
-No Firebase / Google Play Services / FCM — kept deliberately FOSS for F-Droid.
-
-## GitHub import (device-flow)
-
-Connect a GitHub account (Watchlist → **Import from GitHub**) to auto-populate the watchlist
-from your repos' dependency graphs:
-
-1. Device-flow OAuth — no client secret on device. You enter a code at `github.com/login/device`.
-2. The app lists your repos; you pick which to import.
-3. For each, it reads `GET /repos/{owner}/{repo}/dependency-graph/sbom` (SPDX), maps each
-   package's purl → an OSV `(ecosystem, name, version)` watch item, de-dupes, and inserts.
-
-Your own OSV + EPSS + KEV ranking then runs over the imported stack.
-
-**Setup (one-time):** register a GitHub **OAuth App** (Settings → Developer settings → OAuth Apps)
-with *Enable Device Flow* ticked, then build with the client id (it is not a secret):
-
-```fish
-# ~/.gradle/gradle.properties  (or the project gradle.properties)
-echo 'GITHUB_CLIENT_ID=Iv1.xxxxxxxxxxxx' >> ~/.gradle/gradle.properties
-```
-
-Requested scope is `repo read:org` (needed to read private-repo dependency graphs). Without a
-client id the import screen shows a "not configured" message; the rest of the app is unaffected.
-
-Token storage is app-private SharedPreferences for v0.1 — see roadmap for encrypt-at-rest.
-
-## Building
-
-This machine has only JDK 27, which AGP/Gradle don't support yet. Build with JDK 17–21:
-
-```fish
-set -x JAVA_HOME /home/alex/.local/jdks/jdk-21.0.13.1+2
-./gradlew assembleDebug
-```
-
-(Or `sudo pacman -S jdk21-openjdk` for a system JDK 21 and point `JAVA_HOME` at it.)
-
-Install on a connected device: `./gradlew installDebug`.
 
 ## Roadmap
 
-- [x] **GitHub import as the filter source** — device-flow OAuth + dependency-graph SBOM → watchlist. See above.
-- [ ] Encrypt the GitHub token at rest (EncryptedSharedPreferences / Keystore).
-- [x] **Hybrid matching** — NVD + CPE for products (nginx, Ubuntu, Docker, OS, hardware), alongside OSV packages. See the Package/Product toggle in the Scan tab.
-- [ ] Watchlist-level "new since last seen" diffing in the UI (worker already tracks it).
-- [ ] CVSS v4.0 scoring.
-- [ ] Optional thin backend (ingest/normalise/rank server-side, push alerts) — migration path kept open.
-- [ ] Choose a FOSS license (recommended: **GPL-3.0-or-later**) before any public/F-Droid release.
+- [x] OSV package matching, EPSS + KEV ranking
+- [x] GitHub dependency-graph import (device-flow OAuth)
+- [x] Hybrid NVD/CPE product matching
+- [ ] Encrypt the GitHub token at rest (Android Keystore)
+- [ ] CVSS v4.0 scoring
+- [ ] "New since last seen" diffing surfaced in the Feed
+- [ ] F-Droid submission
+- [ ] Optional self-hostable backend (server-side ingest/rank + push)
+
+## Contributing
+
+Issues and PRs welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
+
+## License
+
+[GPL-3.0-or-later](LICENSE). recve aggregates public data from NVD, OSV, FIRST and CISA; it is not
+affiliated with any of them and provides no warranty. Always verify against the upstream advisory
+before acting.
