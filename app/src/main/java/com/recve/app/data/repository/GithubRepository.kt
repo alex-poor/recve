@@ -17,6 +17,13 @@ sealed interface PollResult {
     data class Error(val message: String) : PollResult
 }
 
+/** Outcome of listing the repos the app can see via its GitHub App installation(s). */
+sealed interface RepoListResult {
+    /** Signed in, but the GitHub App isn't installed on any repo yet — prompt an install. */
+    data object NotInstalled : RepoListResult
+    data class Installed(val repos: List<GithubRepo>) : RepoListResult
+}
+
 data class ImportResult(
     val added: Int,
     val packagesFound: Int,
@@ -43,7 +50,15 @@ class GithubRepository(
 
     fun signOut() = tokenStore.clear()
 
-    suspend fun startDeviceFlow(): DeviceCodeResponse = authApi.deviceCode(clientId, SCOPE)
+    /** URL to install the GitHub App on (and pick) repositories. */
+    val installUrl: String get() = "https://github.com/apps/$APP_SLUG/installations/new"
+
+    /** URL to review or change which repositories the app can access. */
+    val manageReposUrl: String get() = "https://github.com/settings/installations"
+
+    // A GitHub App derives access from its installation + permissions, not from OAuth scopes,
+    // so the device-code request carries no scope.
+    suspend fun startDeviceFlow(): DeviceCodeResponse = authApi.deviceCode(clientId, "")
 
     suspend fun poll(deviceCode: String): PollResult {
         val resp = runCatching { authApi.accessToken(clientId, deviceCode) }
@@ -61,17 +76,30 @@ class GithubRepository(
         }
     }
 
-    suspend fun listRepos(): List<GithubRepo> {
+    /**
+     * The repositories the app can actually see — the union of every GitHub App installation's
+     * selected repos. This is the real "which repos" control: it reflects exactly what the user
+     * granted at install time (revocable on GitHub), not every repo the account can read.
+     */
+    suspend fun listAccessibleRepos(): RepoListResult {
         val auth = bearer()
-        val all = mutableListOf<GithubRepo>()
-        var page = 1
-        while (page <= MAX_PAGES) {
-            val batch = api.repos(auth, page = page)
-            all += batch
-            if (batch.size < PER_PAGE) break
-            page++
+        val installations = runCatching { api.installations(auth).installations }.getOrDefault(emptyList())
+        if (installations.isEmpty()) return RepoListResult.NotInstalled
+
+        val repos = LinkedHashMap<String, GithubRepo>()
+        for (installation in installations) {
+            var page = 1
+            while (page <= MAX_PAGES) {
+                val batch = runCatching { api.installationRepos(auth, installation.id, page = page) }
+                    .getOrNull()?.repositories ?: emptyList()
+                batch.forEach { repos[it.fullName] = it }
+                if (batch.size < PER_PAGE) break
+                page++
+            }
         }
-        return all.filterNot { it.archived }.sortedBy { it.fullName.lowercase() }
+        return RepoListResult.Installed(
+            repos.values.filterNot { it.archived }.sortedBy { it.fullName.lowercase() },
+        )
     }
 
     suspend fun importRepos(
@@ -134,7 +162,7 @@ class GithubRepository(
     }
 
     private companion object {
-        const val SCOPE = "repo read:org"
+        const val APP_SLUG = "recve"
         const val PER_PAGE = 100
         const val MAX_PAGES = 10
     }

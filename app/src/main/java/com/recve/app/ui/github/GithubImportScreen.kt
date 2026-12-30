@@ -47,6 +47,10 @@ fun GithubImportScreen(
     viewModel: GithubImportViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsState()
+    val context = LocalContext.current
+    val openUrl: (String) -> Unit = { url ->
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+    }
 
     Scaffold(
         topBar = {
@@ -64,7 +68,7 @@ fun GithubImportScreen(
             when (val s = state) {
                 is GithubUiState.NotConfigured -> Centered {
                     Text(
-                        "GitHub import isn't configured.\n\nRegister an OAuth App on GitHub (Settings → Developer settings → OAuth Apps) with \"Enable Device Flow\" ticked, then build with:\n\nGITHUB_CLIENT_ID=<client id>",
+                        "GitHub import isn't configured.\n\nRegister a GitHub App (Settings → Developer settings → GitHub Apps) with \"Enable Device Flow\" ticked and Contents: read-only, then build with:\n\nGITHUB_CLIENT_ID=<client id>",
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -83,12 +87,30 @@ fun GithubImportScreen(
 
                 is GithubUiState.AwaitingAuth -> AwaitingAuth(s)
 
+                is GithubUiState.NotInstalled -> Centered {
+                    Text(
+                        "Choose which repositories recve can see.\n\nInstall the recve GitHub App and pick \"Only select repositories\" — the app only ever reads the repos you grant, and you can change them on GitHub anytime.",
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Button(
+                        onClick = { openUrl(s.installUrl) },
+                        modifier = Modifier.padding(top = 16.dp),
+                    ) { Text("Choose repositories on GitHub") }
+                    TextButton(
+                        onClick = viewModel::recheck,
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) { Text("I've installed it — refresh") }
+                }
+
                 is GithubUiState.Repos -> RepoPicker(
                     state = s,
                     onToggle = viewModel::toggle,
                     onSelectAll = { viewModel.setAll(true) },
                     onSelectNone = { viewModel.setAll(false) },
                     onImport = viewModel::import,
+                    onManage = { openUrl(s.manageReposUrl) },
+                    onRefresh = viewModel::recheck,
                 )
 
                 is GithubUiState.Importing -> Centered {
@@ -184,13 +206,26 @@ private fun RepoPicker(
     onSelectAll: () -> Unit,
     onSelectNone: () -> Unit,
     onImport: () -> Unit,
+    onManage: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     if (state.loading) {
         Centered { CircularProgressIndicator() }
         return
     }
     if (state.repos.isEmpty()) {
-        Centered { Text("No repositories found.") }
+        Centered {
+            Text(
+                "The recve GitHub App is installed, but no repositories are selected.",
+                textAlign = TextAlign.Center,
+            )
+            Button(onClick = onManage, modifier = Modifier.padding(top = 16.dp)) {
+                Text("Choose repositories on GitHub")
+            }
+            TextButton(onClick = onRefresh, modifier = Modifier.padding(top = 4.dp)) {
+                Text("Refresh")
+            }
+        }
         return
     }
 
@@ -206,6 +241,19 @@ private fun RepoPicker(
             )
             TextButton(onClick = onSelectAll) { Text("All") }
             TextButton(onClick = onSelectNone) { Text("None") }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Only the repositories you granted on GitHub appear here.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onManage) { Text("Manage repos") }
+            TextButton(onClick = onRefresh) { Text("Refresh") }
         }
 
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
