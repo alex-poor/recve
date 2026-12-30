@@ -8,6 +8,7 @@ Pick the tech you actually use — packages, libraries, frameworks, tools, opera
 and get a single, ranked view of the vulnerabilities that threaten *your* stack, with the noise
 stripped out.
 
+[![CI](https://github.com/alex-poor/recve/actions/workflows/ci.yml/badge.svg)](https://github.com/alex-poor/recve/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Android-3DDC84.svg)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF.svg)
