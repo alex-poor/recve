@@ -69,7 +69,13 @@ and [`CvssCalculator`](app/src/main/java/com/recve/app/domain/ranking/CvssCalcul
 - **Feed** — every important CVE across everything you track, highest-risk first.
 - **Watching** — your tracked stack; import from GitHub here.
 
-_(Screenshots coming once the first signed build is out.)_
+<div align="center">
+<img src="docs/screenshots/scan-ranked.png" alt="recve scanning lodash 4.17.11 — CVEs ranked by importance" width="320">
+</div>
+
+> A live scan of `lodash@4.17.11`. Notice CVE-2021-23337 (score 41) ranks **above** CVE-2026-4800
+> (38) even though its CVSS is *lower* (7.2 vs 8.1) — because its EPSS exploit probability is much
+> higher (20.6% vs 3.0%). That's the whole point: importance, not raw severity.
 
 ## Build it
 
