@@ -129,6 +129,27 @@ class VulnRepositoryFeedTest {
     }
 
     @Test
+    fun feed_collapses_identical_packages_into_one_query_keeping_all_repos() = runBlocking {
+        // Same package+version in two repos → one OSV query, fanned back to both repos.
+        val osv = FakeOsv(
+            stubsPerQuery = listOf(listOf("GHSA-z")),
+            details = mapOf("GHSA-z" to vuln("GHSA-z", "CVE-2022-9")),
+        )
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, NoopDao, null)
+
+        val feed = repo.feed(listOf(pkg("lodash", repo = "acme/web"), pkg("lodash", repo = "acme/api")))
+
+        assertEquals("duplicate package deduped to a single query", 1, osv.queriesSeen.get())
+        assertEquals("hydrated once", listOf("GHSA-z"), osv.hydrated)
+        assertEquals(1, feed.size)
+        assertEquals(
+            "both repos preserved on the shared vuln",
+            setOf("acme/web", "acme/api"),
+            feed.first().sources.mapNotNull { it.repo }.toSet(),
+        )
+    }
+
+    @Test
     fun feed_chunks_queries_above_batch_limit() = runBlocking {
         val packages = (1..1001).map { pkg("pkg$it") }
         val osv = FakeOsv(stubsPerQuery = emptyList(), details = emptyMap())
