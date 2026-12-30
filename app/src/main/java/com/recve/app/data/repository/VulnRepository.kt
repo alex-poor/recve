@@ -359,8 +359,8 @@ class VulnRepository(
     private companion object {
         private const val KEV_TTL_MS = 6 * 60 * 60 * 1000L
 
-        /** Safety cap on VulnCheck KEV pagination (100 entries/page). */
-        private const val VC_MAX_PAGES = 100
+        /** Safety cap on VulnCheck KEV pagination (1000 entries/page). */
+        private const val VC_MAX_PAGES = 50
 
         /** OSV querybatch accepts at most 1000 queries per request. */
         private const val OSV_BATCH_MAX = 1000

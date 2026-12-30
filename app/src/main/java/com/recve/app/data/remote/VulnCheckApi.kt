@@ -16,7 +16,7 @@ interface VulnCheckApi {
     suspend fun kev(
         @Header("Authorization") authorization: String,
         @Query("page") page: Int,
-        @Query("limit") limit: Int = 100,
+        @Query("limit") limit: Int = 1000,
     ): VulnCheckKevResponse
 }
 
