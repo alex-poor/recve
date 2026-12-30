@@ -18,6 +18,10 @@ import com.recve.app.data.remote.OsvQueryRequest
 import com.recve.app.data.remote.OsvQueryResponse
 import com.recve.app.data.remote.OsvVuln
 import com.recve.app.data.remote.OsvVulnStub
+import com.recve.app.data.remote.VulnCheckApi
+import com.recve.app.data.remote.VulnCheckKevItem
+import com.recve.app.data.remote.VulnCheckKevResponse
+import com.recve.app.data.remote.VulnCheckMeta
 import com.recve.app.data.repository.VulnRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -75,6 +79,20 @@ class VulnRepositoryFeedTest {
         override suspend fun catalog() = KevCatalog()
     }
 
+    private object EmptyVulnCheck : VulnCheckApi {
+        override suspend fun kev(authorization: String, page: Int, limit: Int) = VulnCheckKevResponse()
+    }
+
+    /** VulnCheck KEV fake: returns [cves] across [pages] pages (page-based pagination). */
+    private class FakeVulnCheck(private val cves: List<String>, private val pages: Int = 1) : VulnCheckApi {
+        val calls = AtomicInteger(0)
+        override suspend fun kev(authorization: String, page: Int, limit: Int): VulnCheckKevResponse {
+            calls.incrementAndGet()
+            val data = if (page == 1) cves.map { VulnCheckKevItem(cve = listOf(it)) } else emptyList()
+            return VulnCheckKevResponse(meta = VulnCheckMeta(page = page, totalPages = pages), data = data)
+        }
+    }
+
     private object NoopDao : WatchDao {
         override fun observeAll(): Flow<List<WatchItemEntity>> = flowOf(emptyList())
         override suspend fun getAll(): List<WatchItemEntity> = emptyList()
@@ -106,7 +124,7 @@ class VulnRepositoryFeedTest {
                 "GHSA-b" to vuln("GHSA-b", "CVE-2021-2"),
             ),
         )
-        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, NoopDao, null)
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, EmptyVulnCheck, NoopDao, null, null)
 
         val feed = repo.feed(
             listOf(
@@ -135,7 +153,7 @@ class VulnRepositoryFeedTest {
             stubsPerQuery = listOf(listOf("GHSA-z")),
             details = mapOf("GHSA-z" to vuln("GHSA-z", "CVE-2022-9")),
         )
-        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, NoopDao, null)
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, EmptyVulnCheck, NoopDao, null, null)
 
         val feed = repo.feed(listOf(pkg("lodash", repo = "acme/web"), pkg("lodash", repo = "acme/api")))
 
@@ -153,12 +171,44 @@ class VulnRepositoryFeedTest {
     fun feed_chunks_queries_above_batch_limit() = runBlocking {
         val packages = (1..1001).map { pkg("pkg$it") }
         val osv = FakeOsv(stubsPerQuery = emptyList(), details = emptyMap())
-        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, NoopDao, null)
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, EmptyVulnCheck, NoopDao, null, null)
 
         val feed = repo.feed(packages)
 
         assertEquals("1001 queries split into two batch calls", 2, osv.batchCalls.get())
         assertEquals("1001 queries dispatched", 1001, osv.queriesSeen.get())
         assertTrue(feed.isEmpty())
+    }
+
+    @Test
+    fun vulncheckKevMarksVulnExploitedWhenTokenPresent() = runBlocking {
+        val osv = FakeOsv(
+            stubsPerQuery = listOf(listOf("GHSA-x")),
+            details = mapOf("GHSA-x" to vuln("GHSA-x", "CVE-2020-7")),
+        )
+        // CISA KEV empty, but VulnCheck KEV lists the CVE → should still be flagged exploited.
+        val vc = FakeVulnCheck(cves = listOf("CVE-2020-7"))
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, vc, NoopDao, null, "a-token")
+
+        val feed = repo.feed(listOf(pkg("left-pad")))
+
+        assertEquals(1, feed.size)
+        assertTrue("VulnCheck KEV marks it exploited", feed.first().inKev)
+        assertTrue("VulnCheck was queried", vc.calls.get() >= 1)
+    }
+
+    @Test
+    fun vulncheckSkippedWithoutToken() = runBlocking {
+        val osv = FakeOsv(
+            stubsPerQuery = listOf(listOf("GHSA-x")),
+            details = mapOf("GHSA-x" to vuln("GHSA-x", "CVE-2020-7")),
+        )
+        val vc = FakeVulnCheck(cves = listOf("CVE-2020-7"))
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, vc, NoopDao, null, null)
+
+        val feed = repo.feed(listOf(pkg("left-pad")))
+
+        assertTrue("not flagged without a token", !feed.first().inKev)
+        assertEquals("VulnCheck not called without a token", 0, vc.calls.get())
     }
 }

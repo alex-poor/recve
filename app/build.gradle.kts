@@ -29,6 +29,12 @@ android {
         // Set NVD_API_KEY in ~/.gradle/gradle.properties. Not required to build.
         val nvdApiKey = (project.findProperty("NVD_API_KEY") as String?).orEmpty()
         buildConfigField("String", "NVD_API_KEY", "\"$nvdApiKey\"")
+
+        // Optional VulnCheck Community API token — adds VulnCheck's broader known-exploited
+        // (KEV) feed on top of CISA KEV. Free token from vulncheck.com. Set
+        // VULNCHECK_API_TOKEN in ~/.gradle/gradle.properties. Not required to build.
+        val vulncheckToken = (project.findProperty("VULNCHECK_API_TOKEN") as String?).orEmpty()
+        buildConfigField("String", "VULNCHECK_API_TOKEN", "\"$vulncheckToken\"")
     }
 
     buildTypes {

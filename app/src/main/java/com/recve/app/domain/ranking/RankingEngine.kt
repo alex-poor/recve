@@ -34,7 +34,7 @@ object RankingEngine {
      * CVSS-"critical" advisory may still rank below a lesser-severity but exploited one.
      */
     fun reason(cvss: Double?, epss: Double?, inKev: Boolean): String = when {
-        inKev -> "Actively exploited — on CISA KEV"
+        inKev -> "Actively exploited — on a KEV list"
         (epss ?: 0.0) >= 0.10 -> "Elevated exploitation probability"
         (cvss ?: 0.0) >= 7.0 -> "Severe, but no known exploitation"
         (cvss ?: 0.0) > 0.0 || (epss ?: 0.0) > 0.0 -> "Low exploitation signal"

@@ -11,6 +11,7 @@ import com.recve.app.BuildConfig
 import com.recve.app.data.remote.GithubApi
 import com.recve.app.data.remote.GithubAuthApi
 import com.recve.app.data.remote.NvdApi
+import com.recve.app.data.remote.VulnCheckApi
 import com.recve.app.data.repository.GithubRepository
 import com.recve.app.data.repository.GithubTokenStore
 import com.recve.app.data.repository.VulnRepository
@@ -78,6 +79,9 @@ object ServiceLocator {
     private val nvdApi: NvdApi by lazy {
         retrofit("https://services.nvd.nist.gov/").create(NvdApi::class.java)
     }
+    private val vulnCheckApi: VulnCheckApi by lazy {
+        retrofit("https://api.vulncheck.com/").create(VulnCheckApi::class.java)
+    }
     private val githubAuthApi: GithubAuthApi by lazy {
         retrofit("https://github.com/").create(GithubAuthApi::class.java)
     }
@@ -98,8 +102,10 @@ object ServiceLocator {
             nvd = nvdApi,
             epssApi = epssApi,
             kevApi = kevApi,
+            vulnCheckApi = vulnCheckApi,
             watchDao = database.watchDao(),
             nvdApiKey = BuildConfig.NVD_API_KEY,
+            vulnCheckToken = BuildConfig.VULNCHECK_API_TOKEN,
         )
     }
 
