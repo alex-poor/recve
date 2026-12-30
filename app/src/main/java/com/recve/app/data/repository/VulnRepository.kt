@@ -8,6 +8,7 @@ import com.recve.app.data.remote.KevApi
 import com.recve.app.data.remote.NvdApi
 import com.recve.app.data.remote.NvdCve
 import com.recve.app.data.remote.OsvApi
+import com.recve.app.data.remote.OsvBatchRequest
 import com.recve.app.data.remote.OsvPackage
 import com.recve.app.data.remote.OsvQueryRequest
 import com.recve.app.data.remote.OsvVuln
@@ -15,7 +16,12 @@ import com.recve.app.domain.model.Ecosystem
 import com.recve.app.domain.model.Vulnerability
 import com.recve.app.domain.ranking.CvssCalculator
 import com.recve.app.domain.ranking.RankingEngine
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
@@ -94,23 +100,67 @@ class VulnRepository(
             .toList()
     }
 
-    suspend fun productVulns(cpeName: String): List<Vulnerability> {
+    suspend fun productVulns(cpeName: String): List<Vulnerability> = rank(productBase(cpeName))
+
+    private suspend fun productBase(cpeName: String): List<Vulnerability> {
         val resp = nvd.cves(nvdApiKey?.ifBlank { null }, cpeName)
-        return rank(resp.vulnerabilities.map { it.cve.toBase() })
+        return resp.vulnerabilities.map { it.cve.toBase() }
     }
 
     // --- aggregated feed -----------------------------------------------------
 
+    /**
+     * Build the ranked cross-watchlist feed.
+     *
+     * PACKAGE items are resolved through OSV's `querybatch` endpoint: instead of one HTTP
+     * request per package (which is O(watchlist) and dominates latency for large GitHub
+     * imports), every package is sent in a handful of batched requests that return the union
+     * of affected vulnerability ids. Each *unique* id is then hydrated once, in parallel, and
+     * the combined set is ranked a single time (so EPSS/KEV are fetched once, not per item).
+     */
     suspend fun feed(items: List<WatchItemEntity>): List<Vulnerability> {
-        val all = items.flatMap { item ->
-            runCatching {
-                when (item.kind) {
-                    WatchKind.PRODUCT -> item.cpeName?.let { productVulns(it) } ?: emptyList()
-                    else -> lookup(Ecosystem.fromName(item.ecosystem), item.packageName, item.version)
-                }
-            }.getOrDefault(emptyList())
+        val (products, packages) = items.partition { it.kind == WatchKind.PRODUCT }
+
+        val packageBase = packageBase(packages)
+        val productBase = products.flatMap { item ->
+            runCatching { item.cpeName?.let { productBase(it) } ?: emptyList() }
+                .getOrDefault(emptyList())
         }
-        return all.distinctBy { it.id }.sortedByDescending { it.importance }
+
+        val base = (packageBase + productBase).distinctBy { it.id }
+        return rank(base)
+    }
+
+    /** Resolve many PACKAGE watch items through OSV querybatch + parallel detail hydration. */
+    private suspend fun packageBase(packages: List<WatchItemEntity>): List<Vulnerability> {
+        if (packages.isEmpty()) return emptyList()
+
+        val queries = packages.map { item ->
+            OsvQueryRequest(
+                version = item.version?.trim()?.ifBlank { null },
+                pkg = OsvPackage(name = item.packageName.trim(), ecosystem = Ecosystem.fromName(item.ecosystem).osv),
+            )
+        }
+
+        // querybatch caps at 1000 queries per request.
+        val ids = LinkedHashSet<String>()
+        queries.chunked(OSV_BATCH_MAX).forEach { chunk ->
+            runCatching { osv.queryBatch(OsvBatchRequest(chunk)) }
+                .getOrNull()
+                ?.results
+                ?.forEach { result -> result.vulns.forEach { ids.add(it.id) } }
+        }
+        if (ids.isEmpty()) return emptyList()
+
+        // Hydrate each unique id once, with bounded concurrency.
+        val gate = Semaphore(OSV_HYDRATE_CONCURRENCY)
+        return coroutineScope {
+            ids.map { id ->
+                async {
+                    gate.withPermit { runCatching { osv.vuln(id) }.getOrNull() }
+                }
+            }.awaitAll()
+        }.filterNotNull().map { it.toBase() }
     }
 
     // --- shared ranking ------------------------------------------------------
@@ -218,5 +268,11 @@ class VulnRepository(
 
     private companion object {
         private const val KEV_TTL_MS = 6 * 60 * 60 * 1000L
+
+        /** OSV querybatch accepts at most 1000 queries per request. */
+        private const val OSV_BATCH_MAX = 1000
+
+        /** Parallel in-flight detail hydrations; bounded to stay polite to OSV. */
+        private const val OSV_HYDRATE_CONCURRENCY = 16
     }
 }

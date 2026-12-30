@@ -15,6 +15,7 @@ import com.recve.app.data.repository.GithubRepository
 import com.recve.app.data.repository.GithubTokenStore
 import com.recve.app.data.repository.VulnRepository
 import kotlinx.serialization.json.Json
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -42,6 +43,9 @@ object ServiceLocator {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            // Feed refresh hydrates many OSV vuln records in parallel; the default per-host
+            // cap of 5 would serialise them, so raise it to match OSV_HYDRATE_CONCURRENCY.
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
             .addInterceptor { chain ->
                 // Generic UA — identifies the app without leaking anything user-specific.
                 val request = chain.request().newBuilder()
