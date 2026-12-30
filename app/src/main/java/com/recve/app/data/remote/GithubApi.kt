@@ -33,15 +33,24 @@ interface GithubAuthApi {
 
 /** api.github.com REST endpoints we use for the import. */
 interface GithubApi {
+    /** GitHub App installations the signed-in user can access (for this app's client id). */
     @Headers("Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28")
-    @GET("user/repos")
-    suspend fun repos(
+    @GET("user/installations")
+    suspend fun installations(
         @Header("Authorization") authorization: String,
         @Query("per_page") perPage: Int = 100,
         @Query("page") page: Int = 1,
-        @Query("sort") sort: String = "pushed",
-        @Query("affiliation") affiliation: String = "owner,collaborator,organization_member",
-    ): List<GithubRepo>
+    ): InstallationsResponse
+
+    /** Repositories the user selected for a given installation — the app's visible repo set. */
+    @Headers("Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28")
+    @GET("user/installations/{installation_id}/repositories")
+    suspend fun installationRepos(
+        @Header("Authorization") authorization: String,
+        @Path("installation_id") installationId: Long,
+        @Query("per_page") perPage: Int = 100,
+        @Query("page") page: Int = 1,
+    ): InstallationReposResponse
 
     @Headers("Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2022-11-28")
     @GET("repos/{owner}/{repo}/dependency-graph/sbom")
@@ -77,6 +86,25 @@ data class GithubRepo(
     @SerialName("private") val isPrivate: Boolean = false,
     val archived: Boolean = false,
     val fork: Boolean = false,
+)
+
+@Serializable
+data class InstallationsResponse(
+    @SerialName("total_count") val totalCount: Int = 0,
+    val installations: List<Installation> = emptyList(),
+)
+
+@Serializable
+data class Installation(
+    val id: Long,
+    @SerialName("app_slug") val appSlug: String? = null,
+    @SerialName("repository_selection") val repositorySelection: String? = null,
+)
+
+@Serializable
+data class InstallationReposResponse(
+    @SerialName("total_count") val totalCount: Int = 0,
+    val repositories: List<GithubRepo> = emptyList(),
 )
 
 @Serializable

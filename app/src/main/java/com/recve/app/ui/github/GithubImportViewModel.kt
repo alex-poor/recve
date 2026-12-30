@@ -6,6 +6,7 @@ import com.recve.app.data.remote.DeviceCodeResponse
 import com.recve.app.data.remote.GithubRepo
 import com.recve.app.data.repository.ImportResult
 import com.recve.app.data.repository.PollResult
+import com.recve.app.data.repository.RepoListResult
 import com.recve.app.di.ServiceLocator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -18,10 +19,13 @@ sealed interface GithubUiState {
     data object NotConfigured : GithubUiState
     data object SignedOut : GithubUiState
     data class AwaitingAuth(val userCode: String, val verificationUri: String) : GithubUiState
+    /** Signed in, but the GitHub App isn't installed on any repo — offer to install it. */
+    data class NotInstalled(val installUrl: String) : GithubUiState
     data class Repos(
         val repos: List<GithubRepo>,
         val selected: Set<String> = emptySet(),
         val loading: Boolean = false,
+        val manageReposUrl: String = "",
     ) : GithubUiState
     data class Importing(val current: String) : GithubUiState
     data class Done(val result: ImportResult) : GithubUiState
@@ -88,10 +92,21 @@ class GithubImportViewModel : ViewModel() {
     private fun loadRepos() {
         viewModelScope.launch {
             _state.value = GithubUiState.Repos(emptyList(), loading = true)
-            runCatching { repo.listRepos() }
-                .onSuccess { _state.value = GithubUiState.Repos(it, loading = false) }
+            runCatching { repo.listAccessibleRepos() }
+                .onSuccess { result ->
+                    _state.value = when (result) {
+                        is RepoListResult.NotInstalled -> GithubUiState.NotInstalled(repo.installUrl)
+                        is RepoListResult.Installed ->
+                            GithubUiState.Repos(result.repos, loading = false, manageReposUrl = repo.manageReposUrl)
+                    }
+                }
                 .onFailure { _state.value = GithubUiState.Error(it.message ?: "Could not list repositories") }
         }
+    }
+
+    /** Re-check installation + repo access, e.g. after returning from the GitHub install page. */
+    fun recheck() {
+        if (repo.isSignedIn()) loadRepos() else _state.value = GithubUiState.SignedOut
     }
 
     fun toggle(fullName: String) {
