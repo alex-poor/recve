@@ -1,5 +1,7 @@
 package com.recve.app.data.repository
 
+import com.recve.app.data.local.DismissedVulnDao
+import com.recve.app.data.local.DismissedVulnEntity
 import com.recve.app.data.local.FeedCacheDao
 import com.recve.app.data.local.FeedCacheEntity
 import com.recve.app.data.local.WatchDao
@@ -47,6 +49,7 @@ class VulnRepository(
     private val vulnCheckApi: VulnCheckApi,
     private val watchDao: WatchDao,
     private val feedCacheDao: FeedCacheDao,
+    private val dismissedDao: DismissedVulnDao,
     private val json: Json,
     private val nvdApiKey: String?,
     private val vulnCheckToken: String?,
@@ -54,6 +57,20 @@ class VulnRepository(
     val watchItems: Flow<List<WatchItemEntity>> = watchDao.observeAll()
 
     suspend fun watchSnapshot(): List<WatchItemEntity> = watchDao.getAll()
+
+    // --- dismissed ("not affected") vulnerabilities --------------------------
+
+    /** Ids the user has confirmed don't affect them; the feed filters these out. */
+    val dismissedIds: Flow<List<String>> = dismissedDao.observeIds()
+
+    /** Full dismissed records (id + when), newest first — for the "Dismissed" management list. */
+    val dismissedItems: Flow<List<DismissedVulnEntity>> = dismissedDao.observeAll()
+
+    /** Mark a vulnerability as not affecting the user, removing it from the feed. */
+    suspend fun dismiss(vulnId: String) = dismissedDao.insert(DismissedVulnEntity(vulnId = vulnId))
+
+    /** Undo a dismissal, letting the vulnerability reappear in the feed. */
+    suspend fun restore(vulnId: String) = dismissedDao.delete(vulnId)
 
     // --- persisted feed cache -----------------------------------------------
 

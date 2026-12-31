@@ -24,6 +24,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,7 @@ fun VulnCard(
     vuln: Vulnerability,
     modifier: Modifier = Modifier,
     onRepoClick: (String) -> Unit = {},
+    onDismiss: () -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -109,9 +111,13 @@ fun VulnCard(
             ProvenanceRow(vuln, onRepoClick)
 
             AnimatedVisibility(visible = expanded) {
-                ExpandedDetails(vuln) { url ->
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-                }
+                ExpandedDetails(
+                    vuln = vuln,
+                    onOpen = { url ->
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+                    },
+                    onDismiss = onDismiss,
+                )
             }
         }
     }
@@ -210,7 +216,7 @@ private fun ProvenanceRow(vuln: Vulnerability, onRepoClick: (String) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ExpandedDetails(vuln: Vulnerability, onOpen: (String) -> Unit) {
+private fun ExpandedDetails(vuln: Vulnerability, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
     Column {
         Spacer(Modifier.height(14.dp))
         if (vuln.details.isNotBlank()) {
@@ -243,9 +249,17 @@ private fun ExpandedDetails(vuln: Vulnerability, onOpen: (String) -> Unit) {
             )
         }
 
-        vuln.references.firstOrNull()?.let { url ->
-            Spacer(Modifier.height(12.dp))
-            FilledTonalButton(onClick = { onOpen(url) }) { Text("Open advisory") }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            vuln.references.firstOrNull()?.let { url ->
+                FilledTonalButton(onClick = { onOpen(url) }) { Text("Open advisory") }
+            } ?: Spacer(Modifier.width(1.dp))
+            // Let the user confirm this CVE doesn't apply to them and remove it from the feed.
+            TextButton(onClick = onDismiss) { Text("Not affected") }
         }
     }
 }

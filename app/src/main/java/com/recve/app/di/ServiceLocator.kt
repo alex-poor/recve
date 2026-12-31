@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.recve.app.data.local.AppDatabase
 import com.recve.app.data.local.MIGRATION_3_4
+import com.recve.app.data.local.MIGRATION_4_5
 import com.recve.app.data.remote.EpssApi
 import com.recve.app.data.remote.KevApi
 import com.recve.app.data.remote.OsvApi
@@ -95,7 +96,7 @@ object ServiceLocator {
             // The watchlist (GitHub-imported) is expensive to rebuild, so schema changes must
             // migrate, never wipe. Register a migration for every version bump; the destructive
             // fallback stays only as a guard for unexpected/older paths with no migration.
-            .addMigrations(MIGRATION_3_4)
+            .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
             .fallbackToDestructiveMigration()
             .build()
     }
@@ -109,6 +110,7 @@ object ServiceLocator {
             vulnCheckApi = vulnCheckApi,
             watchDao = database.watchDao(),
             feedCacheDao = database.feedCacheDao(),
+            dismissedDao = database.dismissedVulnDao(),
             json = json,
             nvdApiKey = BuildConfig.NVD_API_KEY,
             vulnCheckToken = BuildConfig.VULNCHECK_API_TOKEN,

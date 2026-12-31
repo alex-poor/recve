@@ -96,10 +96,41 @@ interface FeedCacheDao {
     suspend fun clear()
 }
 
-@Database(entities = [WatchItemEntity::class, FeedCacheEntity::class], version = 4, exportSchema = false)
+/**
+ * A vulnerability the user has manually confirmed does not affect them and dismissed. Its
+ * [vulnId] (the OSV/CVE id) is filtered out of the feed until restored. Keyed by id so the
+ * same advisory stays dismissed across refreshes and re-imports.
+ */
+@Entity(tableName = "dismissed_vulns")
+data class DismissedVulnEntity(
+    @PrimaryKey val vulnId: String,
+    val dismissedAt: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface DismissedVulnDao {
+    @Query("SELECT vulnId FROM dismissed_vulns")
+    fun observeIds(): Flow<List<String>>
+
+    @Query("SELECT * FROM dismissed_vulns ORDER BY dismissedAt DESC")
+    fun observeAll(): Flow<List<DismissedVulnEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: DismissedVulnEntity)
+
+    @Query("DELETE FROM dismissed_vulns WHERE vulnId = :vulnId")
+    suspend fun delete(vulnId: String)
+}
+
+@Database(
+    entities = [WatchItemEntity::class, FeedCacheEntity::class, DismissedVulnEntity::class],
+    version = 5,
+    exportSchema = false,
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun watchDao(): WatchDao
     abstract fun feedCacheDao(): FeedCacheDao
+    abstract fun dismissedVulnDao(): DismissedVulnDao
 }
 
 /**
@@ -114,6 +145,20 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
             "CREATE TABLE IF NOT EXISTS `feed_cache` " +
                 "(`id` INTEGER NOT NULL, `json` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, " +
                 "PRIMARY KEY(`id`))",
+        )
+    }
+}
+
+/**
+ * v4 → v5 adds [DismissedVulnEntity]. Non-destructive, like [MIGRATION_3_4]: it only CREATEs
+ * the new table and leaves watch_items (the user's watchlist) and feed_cache untouched.
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `dismissed_vulns` " +
+                "(`vulnId` TEXT NOT NULL, `dismissedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`vulnId`))",
         )
     }
 }
