@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,6 +28,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -34,7 +37,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +57,7 @@ import com.recve.app.ui.components.VulnCard
 fun FeedScreen(viewModel: FeedViewModel = viewModel()) {
     val state by viewModel.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    var showFilters by remember { mutableStateOf(false) }
 
     // Offer an Undo when something is dismissed, so a mis-tap on "Not affected" is recoverable.
     val justDismissed = state.lastDismissed
@@ -70,19 +74,12 @@ fun FeedScreen(viewModel: FeedViewModel = viewModel()) {
         }
     }
 
+    // No app bar: the feed is a feed. MainTabs already offsets for the status bar, so this
+    // Scaffold adds no window insets of its own (which would double the top gap).
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Important for you") },
-                actions = {
-                    TextButton(onClick = { viewModel.refresh() }) { Text("Refresh") }
-                },
-            )
-        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
-        // First-ever load (nothing cached) shows a centered spinner; every later refresh keeps
-        // the current feed on screen and surfaces progress through the pull-to-refresh indicator.
         if (state.loading && state.all.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().padding(padding)) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -97,7 +94,11 @@ fun FeedScreen(viewModel: FeedViewModel = viewModel()) {
         ) {
             when {
                 state.all.isNotEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
-                    FilterBar(state = state, viewModel = viewModel)
+                    SearchRow(
+                        state = state,
+                        viewModel = viewModel,
+                        onOpenFilters = { showFilters = true },
+                    )
 
                     if (state.vulns.isEmpty()) {
                         ScrollableCenterMessage("No matches for the current filters.")
@@ -132,64 +133,107 @@ fun FeedScreen(viewModel: FeedViewModel = viewModel()) {
             }
         }
     }
+
+    if (showFilters) {
+        FilterSheet(
+            state = state,
+            viewModel = viewModel,
+            onDismiss = { showFilters = false },
+        )
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Inline search field + a Filters button that opens the facet sheet. */
 @Composable
-private fun FilterBar(state: FeedState, viewModel: FeedViewModel) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = viewModel::setQuery,
-            singleLine = true,
-            label = { Text("Search CVE, package, version…") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = {
-                if (state.filterActive) {
-                    IconButton(onClick = { viewModel.clearFilters() }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear filters")
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
+private fun SearchRow(state: FeedState, viewModel: FeedViewModel, onOpenFilters: () -> Unit) {
+    val hasFacets = state.repos.isNotEmpty() || state.ecosystems.isNotEmpty()
+    val facetActive = state.repoFilter != null || state.ecosystemFilter != null
 
-        if (state.repos.isNotEmpty() || state.ecosystems.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state.repos.isNotEmpty()) {
-                    FacetDropdown(
-                        label = "Repo",
-                        selected = state.repoFilter,
-                        options = state.repos,
-                        onSelect = viewModel::setRepoFilter,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (state.ecosystems.isNotEmpty()) {
-                    FacetDropdown(
-                        label = "Ecosystem",
-                        selected = state.ecosystemFilter,
-                        options = state.ecosystems,
-                        onSelect = viewModel::setEcosystemFilter,
-                        modifier = Modifier.weight(1f),
+    Column(modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = viewModel::setQuery,
+                singleLine = true,
+                label = { Text("Search…") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (state.query.isNotBlank()) {
+                        IconButton(onClick = { viewModel.setQuery("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            if (hasFacets) {
+                IconButton(onClick = onOpenFilters) {
+                    Icon(
+                        Icons.Default.Tune,
+                        contentDescription = "Filters",
+                        tint = if (facetActive) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
             }
         }
 
-        Text(
-            text = if (state.filterActive) {
-                "Showing ${state.vulns.size} of ${state.total}"
-            } else {
-                "${state.total} across ${state.watchCount} watched item(s)"
-            },
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-        )
-        Spacer(Modifier.height(2.dp))
+        // Only surface a count line while a filter narrows the feed — otherwise just show cards.
+        if (state.filterActive) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Showing ${state.vulns.size} of ${state.total}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                )
+                TextButton(onClick = { viewModel.clearFilters() }) { Text("Clear") }
+            }
+        } else {
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+/** Bottom sheet holding the Repo / Ecosystem facet dropdowns. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FilterSheet(state: FeedState, viewModel: FeedViewModel, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Filters",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.repoFilter != null || state.ecosystemFilter != null) {
+                    TextButton(onClick = { viewModel.clearFilters() }) { Text("Clear all") }
+                }
+            }
+            if (state.repos.isNotEmpty()) {
+                FacetDropdown(
+                    label = "Repo",
+                    selected = state.repoFilter,
+                    options = state.repos,
+                    onSelect = viewModel::setRepoFilter,
+                )
+            }
+            if (state.ecosystems.isNotEmpty()) {
+                FacetDropdown(
+                    label = "Ecosystem",
+                    selected = state.ecosystemFilter,
+                    options = state.ecosystems,
+                    onSelect = viewModel::setEcosystemFilter,
+                )
+            }
+        }
     }
 }
 
@@ -208,7 +252,7 @@ private fun FacetDropdown(
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { expanded = it },
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth(),
     ) {
         OutlinedTextField(
             value = selected ?: allLabel,

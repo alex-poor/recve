@@ -15,14 +15,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,7 +32,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.recve.app.data.local.WatchKind
 import com.recve.app.domain.model.Ecosystem
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WatchlistScreen(
     onOpenGithubImport: () -> Unit = {},
@@ -44,19 +40,24 @@ fun WatchlistScreen(
     val items by viewModel.items.collectAsState()
     val dismissed by viewModel.dismissed.collectAsState()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Watching") },
-                actions = {
-                    TextButton(onClick = onOpenGithubImport) { Text("Import from GitHub") }
-                },
+    // No app bar: a compact header row keeps the import action without the empty top gap.
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Watching",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
             )
-        },
-    ) { padding ->
+            TextButton(onClick = onOpenGithubImport) { Text("Import from GitHub") }
+        }
+
         if (items.isEmpty() && dismissed.isEmpty()) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(32.dp),
+                modifier = Modifier.fillMaxSize().padding(32.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -66,14 +67,12 @@ fun WatchlistScreen(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 )
             }
-            return@Scaffold
-        }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
             // Dismissed CVEs sit at the top so they're reachable even with a large watchlist.
             if (dismissed.isNotEmpty()) {
                 item {
@@ -132,6 +131,7 @@ fun WatchlistScreen(
                 }
             }
         }
+            }
         }
     }
 }
