@@ -14,7 +14,7 @@ stripped out.
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF.svg)
 ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4.svg)
 ![minSdk](https://img.shields.io/badge/minSdk-26-informational.svg)
-![Status](https://img.shields.io/badge/status-pre--release-orange.svg)
+![Release](https://img.shields.io/badge/release-v0.2.0-orange.svg)
 
 </div>
 
@@ -30,8 +30,9 @@ is *actually* exploiting it.
 
 - 🎯 **Scoped to your stack.** Track packages (npm, PyPI, Maven, Go, crates.io, …) *and* products
   (nginx, OpenSSL, Ubuntu, Docker, hardware). Version-aware — "affects your 3.5.7", not "there exists a CVE".
-- 🔥 **Ranked by real-world risk, not just severity.** Confirmed exploitation (CISA KEV) and exploit
-  probability (FIRST EPSS) outweigh raw CVSS. The thing being exploited *today* floats to the top.
+- 🔥 **Ranked by real-world risk, not just severity.** Confirmed exploitation (CISA KEV + VulnCheck
+  Community KEV) and exploit probability (FIRST EPSS) outweigh raw CVSS. The thing being exploited
+  *today* floats to the top.
 - 🐙 **Import your whole stack from GitHub.** One tap reads your repos' dependency graphs and builds
   your watchlist for you.
 - 🔔 **Tells you when it changes.** Background checks raise a notification when something newly
@@ -39,7 +40,7 @@ is *actually* exploiting it.
 - 🆓 **Free, open source, and private.** Everything runs on-device. No Firebase, no Play Services,
   no analytics. Built to pass F-Droid's inclusion criteria.
 
-> **Status:** early pre-release (v0.1). Core loop works end-to-end; see the [roadmap](#roadmap).
+> **Status:** pre-release (v0.2.0). Core loop works end-to-end on-device; see the [roadmap](#roadmap).
 
 ## How "importance" is calculated
 
@@ -47,9 +48,9 @@ Every CVE is scored 0–100 from three authoritative signals, then bucketed into
 
 | Signal | Source | What it tells you | Weight |
 |-------|--------|-------------------|-------:|
-| **CISA KEV** | [CISA catalogue](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | It is being exploited **right now** | +15 → forces CRITICAL |
+| **Known-exploited** | [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) + [VulnCheck KEV](https://vulncheck.com/kev) | It is being exploited **right now** | +15 → forces CRITICAL |
 | **EPSS** | [FIRST.org](https://www.first.org/epss/) | Probability of exploitation in 30 days | 40 |
-| **CVSS base** | CVSS v3.x vector, scored on-device | Technical severity | 45 |
+| **CVSS base** | CVSS v3.x / v4.0 vector, scored on-device | Technical severity | 45 |
 
 The weighting is deliberate: a 7.5 that's actively exploited should outrank a 9.8 that nobody has
 ever touched. Logic lives in [`RankingEngine`](app/src/main/java/com/recve/app/domain/ranking/RankingEngine.kt)
@@ -62,13 +63,16 @@ and [`CvssCalculator`](app/src/main/java/com/recve/app/domain/ranking/CvssCalcul
 | [**OSV.dev**](https://osv.dev/) | Open-source package → vulnerabilities, with version-range matching solved |
 | [**NVD 2.0**](https://nvd.nist.gov/developers) | Products/tools/OS via CPE (what OSV doesn't cover) |
 | [**FIRST EPSS**](https://www.first.org/epss/) | Daily exploit-probability score per CVE |
-| [**CISA KEV**](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Authoritative "exploited in the wild" list |
+| [**CISA KEV**](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Authoritative U.S. "exploited in the wild" list |
+| [**VulnCheck KEV**](https://vulncheck.com/kev) | Broader community known-exploited set (optional token) |
 
 ## Screens
 
+- **Feed** — every important CVE across everything you track, highest-risk first. Loads instantly
+  from an on-device cache, refreshes on pull-down, and lets you filter by repo/ecosystem or dismiss
+  a CVE you've confirmed doesn't affect you.
 - **Scan** — pick a package *or* search for a product/version, see its ranked CVEs, add it to your watchlist.
-- **Feed** — every important CVE across everything you track, highest-risk first.
-- **Watching** — your tracked stack; import from GitHub here.
+- **Watching** — your tracked stack (and anything you've dismissed, restorable here); import from GitHub.
 
 <div align="center">
 <img src="docs/screenshots/scan-ranked.png" alt="recve scanning lodash 4.17.11 — CVEs ranked by importance" width="320">
@@ -95,9 +99,12 @@ Two optional, **non-secret** build inputs (set in `~/.gradle/gradle.properties`)
 GITHUB_CLIENT_ID=Iv1.xxxxxxxxxxxx
 # Raises the NVD rate limit from 5 to 50 requests / 30s
 NVD_API_KEY=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+# Adds VulnCheck's broader community KEV set on top of CISA KEV (free token)
+VULNCHECK_API_TOKEN=vulncheck_xxxxxxxxxxxx
 ```
 
-The app works without either — GitHub import simply shows a "not configured" message.
+The app works without any of them — GitHub import shows a "not configured" message, NVD falls back
+to the public rate limit, and known-exploited ranking uses CISA KEV alone.
 
 ## Architecture
 
@@ -118,9 +125,12 @@ work           WorkManager periodic refresh + local notifications (no FCM)
 - [x] GitHub dependency-graph import (device-flow OAuth)
 - [x] Hybrid NVD/CPE product matching
 - [x] Encrypt the GitHub token at rest (AES-256-GCM, AndroidKeyStore)
-- [ ] CVSS v4.0 scoring
+- [x] CVSS v4.0 scoring (MacroVector lookup, on-device)
+- [x] VulnCheck Community KEV as a second known-exploited source
+- [x] Offline-first Feed: on-device cache + pull-to-refresh
+- [x] Dismiss "not affected" CVEs, with restore
 - [ ] "New since last seen" diffing surfaced in the Feed
-- [ ] F-Droid submission
+- [ ] F-Droid submission (signed release + fastlane metadata)
 - [ ] Optional self-hostable backend (server-side ingest/rank + push)
 
 ## Contributing

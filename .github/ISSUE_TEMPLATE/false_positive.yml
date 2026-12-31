@@ -1,0 +1,42 @@
+name: Incorrect CVE match
+description: recve flagged (or missed) a CVE for a package/version it shouldn't have.
+labels: ["false-positive", "data-source"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        recve surfaces data from OSV, NVD, EPSS and KEV. Please check the upstream advisory first —
+        if the upstream data is wrong, it's best reported to that source. Use this for cases where
+        recve matched or ranked it incorrectly.
+  - type: input
+    id: cve
+    attributes:
+      label: CVE / advisory id
+      placeholder: CVE-2021-23337 or GHSA-xxxx-xxxx-xxxx
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Package / product and version
+      placeholder: "npm: lodash@4.17.21  (or  nginx 1.25.3)"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What's wrong?
+      options:
+        - Flagged but my version is NOT affected (false positive)
+        - Affected version but NOT flagged (false negative)
+        - Ranked far too high / too low
+        - Wrong package or product matched
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What's the correct behaviour, and how do you know?
+      description: Link the upstream advisory / fixed-version range if you have it.
+    validations:
+      required: true
