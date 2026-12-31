@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability in the app
+    url: https://github.com/alex-poor/recve/security/policy
+    about: Please report security issues privately — see SECURITY.md, not a public issue.
+  - name: Question or discussion
+    url: https://github.com/alex-poor/recve/discussions
+    about: For usage questions and open-ended ideas.

@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in the app is broken or behaves unexpectedly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping improve recve. Please don't include tokens, API keys, or private repo contents.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: On the Feed, pulling to refresh…
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the Feed
+        2. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Settings → About, or the versionName you built (e.g. 0.2.0).
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version & device
+      placeholder: Android 14, Pixel 7
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional)
+      description: Relevant `adb logcat` output. Redact anything sensitive.
+      render: shell
