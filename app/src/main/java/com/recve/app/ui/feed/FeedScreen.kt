@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -25,10 +28,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +53,22 @@ import com.recve.app.ui.components.VulnCard
 @Composable
 fun FeedScreen(viewModel: FeedViewModel = viewModel()) {
     val state by viewModel.state.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    // Offer an Undo when something is dismissed, so a mis-tap on "Not affected" is recoverable.
+    val justDismissed = state.lastDismissed
+    LaunchedEffect(justDismissed) {
+        if (justDismissed != null) {
+            val label = justDismissed.cveId ?: justDismissed.id
+            val result = snackbarHostState.showSnackbar(
+                message = "Dismissed $label",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) viewModel.undoDismiss()
+            else viewModel.clearDismissSignal()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -55,28 +79,28 @@ fun FeedScreen(viewModel: FeedViewModel = viewModel()) {
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        // First-ever load (nothing cached) shows a centered spinner; every later refresh keeps
+        // the current feed on screen and surfaces progress through the pull-to-refresh indicator.
+        if (state.loading && state.all.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center))
+            }
+            return@Scaffold
+        }
+
+        PullToRefreshBox(
+            isRefreshing = state.refreshing,
+            onRefresh = { viewModel.refresh() },
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
             when {
-                state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-
-                state.error != null -> CenterMessage(
-                    "Couldn't load feed.\n${state.error}",
-                )
-
-                state.watchCount == 0 -> CenterMessage(
-                    "Nothing watched yet.\nUse the Scan tab to add packages you depend on.",
-                )
-
-                state.all.isEmpty() -> CenterMessage(
-                    "No known vulnerabilities across your ${state.watchCount} watched item(s). 🎉",
-                )
-
-                else -> Column(modifier = Modifier.fillMaxSize()) {
+                state.all.isNotEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
                     FilterBar(state = state, viewModel = viewModel)
 
                     if (state.vulns.isEmpty()) {
-                        CenterMessage("No matches for the current filters.")
+                        ScrollableCenterMessage("No matches for the current filters.")
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -87,11 +111,24 @@ fun FeedScreen(viewModel: FeedViewModel = viewModel()) {
                                 VulnCard(
                                     vuln = vuln,
                                     onRepoClick = { viewModel.setRepoFilter(it) },
+                                    onDismiss = { viewModel.dismiss(vuln) },
                                 )
                             }
                         }
                     }
                 }
+
+                state.error != null -> ScrollableCenterMessage(
+                    "Couldn't load feed.\n${state.error}",
+                )
+
+                state.watchCount == 0 -> ScrollableCenterMessage(
+                    "Nothing watched yet.\nUse the Scan tab to add packages you depend on.",
+                )
+
+                else -> ScrollableCenterMessage(
+                    "No known vulnerabilities across your ${state.watchCount} watched item(s). 🎉",
+                )
             }
         }
     }
@@ -145,9 +182,9 @@ private fun FilterBar(state: FeedState, viewModel: FeedViewModel) {
 
         Text(
             text = if (state.filterActive) {
-                "Showing ${state.vulns.size} of ${state.all.size}"
+                "Showing ${state.vulns.size} of ${state.total}"
             } else {
-                "${state.all.size} across ${state.watchCount} watched item(s)"
+                "${state.total} across ${state.watchCount} watched item(s)"
             },
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
@@ -197,10 +234,14 @@ private fun FacetDropdown(
     }
 }
 
+/**
+ * A centered message that is vertically scrollable, so it still accepts the pull-to-refresh
+ * gesture even though it has no list to scroll.
+ */
 @Composable
-private fun CenterMessage(text: String) {
+private fun ScrollableCenterMessage(text: String) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

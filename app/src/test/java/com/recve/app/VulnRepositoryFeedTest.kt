@@ -1,5 +1,9 @@
 package com.recve.app
 
+import com.recve.app.data.local.DismissedVulnDao
+import com.recve.app.data.local.DismissedVulnEntity
+import com.recve.app.data.local.FeedCacheDao
+import com.recve.app.data.local.FeedCacheEntity
 import com.recve.app.data.local.WatchDao
 import com.recve.app.data.local.WatchItemEntity
 import com.recve.app.data.local.WatchKind
@@ -24,6 +28,10 @@ import com.recve.app.data.remote.VulnCheckKevResponse
 import com.recve.app.data.remote.VulnCheckMeta
 import com.recve.app.data.repository.VulnRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -102,6 +110,43 @@ class VulnRepositoryFeedTest {
         override suspend fun deleteImportedReposNotIn(keepRepos: List<String>): Int = 0
     }
 
+    private object NoopFeedCache : FeedCacheDao {
+        override suspend fun get(): FeedCacheEntity? = null
+        override suspend fun put(entity: FeedCacheEntity) {}
+        override suspend fun clear() {}
+    }
+
+    private object NoopDismissed : DismissedVulnDao {
+        override fun observeIds(): Flow<List<String>> = flowOf(emptyList())
+        override fun observeAll(): Flow<List<DismissedVulnEntity>> = flowOf(emptyList())
+        override suspend fun insert(entity: DismissedVulnEntity) {}
+        override suspend fun delete(vulnId: String) {}
+    }
+
+    private val testJson = Json { ignoreUnknownKeys = true }
+
+    /** A DismissedVulnDao backed by an in-memory set, for dismiss/restore assertions. */
+    private class StoringDismissed : DismissedVulnDao {
+        private val entities = MutableStateFlow<List<DismissedVulnEntity>>(emptyList())
+        override fun observeIds(): Flow<List<String>> =
+            entities.map { list -> list.map { it.vulnId } }
+        override fun observeAll(): Flow<List<DismissedVulnEntity>> = entities
+        override suspend fun insert(entity: DismissedVulnEntity) {
+            entities.value = (entities.value.filterNot { it.vulnId == entity.vulnId } + entity)
+        }
+        override suspend fun delete(vulnId: String) {
+            entities.value = entities.value.filterNot { it.vulnId == vulnId }
+        }
+    }
+
+    /** A FeedCacheDao that actually stores the single row, for round-trip assertions. */
+    private class StoringFeedCache : FeedCacheDao {
+        var row: FeedCacheEntity? = null
+        override suspend fun get(): FeedCacheEntity? = row
+        override suspend fun put(entity: FeedCacheEntity) { row = entity }
+        override suspend fun clear() { row = null }
+    }
+
     private fun pkg(name: String, repo: String = "") = WatchItemEntity(
         ecosystem = "NPM",
         packageName = name,
@@ -126,7 +171,7 @@ class VulnRepositoryFeedTest {
                 "GHSA-b" to vuln("GHSA-b", "CVE-2021-2"),
             ),
         )
-        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, EmptyVulnCheck, NoopDao, null, null)
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, EmptyVulnCheck, NoopDao, NoopFeedCache, NoopDismissed, testJson, null, null)
 
         val feed = repo.feed(
             listOf(
@@ -155,7 +200,7 @@ class VulnRepositoryFeedTest {
             stubsPerQuery = listOf(listOf("GHSA-z")),
             details = mapOf("GHSA-z" to vuln("GHSA-z", "CVE-2022-9")),
         )
-        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, EmptyVulnCheck, NoopDao, null, null)
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, EmptyVulnCheck, NoopDao, NoopFeedCache, NoopDismissed, testJson, null, null)
 
         val feed = repo.feed(listOf(pkg("lodash", repo = "acme/web"), pkg("lodash", repo = "acme/api")))
 
@@ -173,7 +218,7 @@ class VulnRepositoryFeedTest {
     fun feed_chunks_queries_above_batch_limit() = runBlocking {
         val packages = (1..1001).map { pkg("pkg$it") }
         val osv = FakeOsv(stubsPerQuery = emptyList(), details = emptyMap())
-        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, EmptyVulnCheck, NoopDao, null, null)
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, EmptyVulnCheck, NoopDao, NoopFeedCache, NoopDismissed, testJson, null, null)
 
         val feed = repo.feed(packages)
 
@@ -190,7 +235,7 @@ class VulnRepositoryFeedTest {
         )
         // CISA KEV empty, but VulnCheck KEV lists the CVE → should still be flagged exploited.
         val vc = FakeVulnCheck(cves = listOf("CVE-2020-7"))
-        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, vc, NoopDao, null, "a-token")
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, vc, NoopDao, NoopFeedCache, NoopDismissed, testJson, null, "a-token")
 
         val feed = repo.feed(listOf(pkg("left-pad")))
 
@@ -206,11 +251,49 @@ class VulnRepositoryFeedTest {
             details = mapOf("GHSA-x" to vuln("GHSA-x", "CVE-2020-7")),
         )
         val vc = FakeVulnCheck(cves = listOf("CVE-2020-7"))
-        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, vc, NoopDao, null, null)
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, vc, NoopDao, NoopFeedCache, NoopDismissed, testJson, null, null)
 
         val feed = repo.feed(listOf(pkg("left-pad")))
 
         assertTrue("not flagged without a token", !feed.first().inKev)
         assertEquals("VulnCheck not called without a token", 0, vc.calls.get())
+    }
+
+    @Test
+    fun feed_persists_and_cachedFeed_round_trips() = runBlocking {
+        val osv = FakeOsv(
+            stubsPerQuery = listOf(listOf("GHSA-r")),
+            details = mapOf("GHSA-r" to vuln("GHSA-r", "CVE-2023-5")),
+        )
+        val cache = StoringFeedCache()
+        val repo = VulnRepository(osv, EmptyNvd, EmptyEpss, EmptyKev, EmptyVulnCheck, NoopDao, cache, NoopDismissed, testJson, null, null)
+
+        // Nothing cached before the first feed build.
+        assertEquals(null, repo.cachedFeed())
+
+        val feed = repo.feed(listOf(pkg("left-pad")))
+        assertEquals(1, feed.size)
+
+        // feed() persisted its result; cachedFeed() returns an equal list.
+        val cached = repo.cachedFeed()
+        assertEquals("cache round-trips the ranked feed", feed.map { it.id }, cached?.map { it.id })
+        assertEquals(feed.first().cveId, cached?.first()?.cveId)
+    }
+
+    @Test
+    fun dismiss_and_restore_update_dismissedIds() = runBlocking {
+        val dismissed = StoringDismissed()
+        val repo = VulnRepository(
+            FakeOsv(emptyList(), emptyMap()), EmptyNvd, EmptyEpss, EmptyKev, EmptyVulnCheck,
+            NoopDao, NoopFeedCache, dismissed, testJson, null, null,
+        )
+
+        assertTrue("starts empty", repo.dismissedIds.first().isEmpty())
+
+        repo.dismiss("GHSA-x")
+        assertEquals(listOf("GHSA-x"), repo.dismissedIds.first())
+
+        repo.restore("GHSA-x")
+        assertTrue("restored", repo.dismissedIds.first().isEmpty())
     }
 }

@@ -1,5 +1,9 @@
 package com.recve.app.data.repository
 
+import com.recve.app.data.local.DismissedVulnDao
+import com.recve.app.data.local.DismissedVulnEntity
+import com.recve.app.data.local.FeedCacheDao
+import com.recve.app.data.local.FeedCacheEntity
 import com.recve.app.data.local.WatchDao
 import com.recve.app.data.local.WatchItemEntity
 import com.recve.app.data.local.WatchKind
@@ -24,6 +28,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
@@ -42,12 +48,43 @@ class VulnRepository(
     private val kevApi: KevApi,
     private val vulnCheckApi: VulnCheckApi,
     private val watchDao: WatchDao,
+    private val feedCacheDao: FeedCacheDao,
+    private val dismissedDao: DismissedVulnDao,
+    private val json: Json,
     private val nvdApiKey: String?,
     private val vulnCheckToken: String?,
 ) {
     val watchItems: Flow<List<WatchItemEntity>> = watchDao.observeAll()
 
     suspend fun watchSnapshot(): List<WatchItemEntity> = watchDao.getAll()
+
+    // --- dismissed ("not affected") vulnerabilities --------------------------
+
+    /** Ids the user has confirmed don't affect them; the feed filters these out. */
+    val dismissedIds: Flow<List<String>> = dismissedDao.observeIds()
+
+    /** Full dismissed records (id + when), newest first — for the "Dismissed" management list. */
+    val dismissedItems: Flow<List<DismissedVulnEntity>> = dismissedDao.observeAll()
+
+    /** Mark a vulnerability as not affecting the user, removing it from the feed. */
+    suspend fun dismiss(vulnId: String) = dismissedDao.insert(DismissedVulnEntity(vulnId = vulnId))
+
+    /** Undo a dismissal, letting the vulnerability reappear in the feed. */
+    suspend fun restore(vulnId: String) = dismissedDao.delete(vulnId)
+
+    // --- persisted feed cache -----------------------------------------------
+
+    private val feedSerializer = ListSerializer(Vulnerability.serializer())
+
+    /** Last ranked feed persisted by [feed], or null if none has been computed yet. */
+    suspend fun cachedFeed(): List<Vulnerability>? =
+        feedCacheDao.get()?.let { runCatching { json.decodeFromString(feedSerializer, it.json) }.getOrNull() }
+
+    private suspend fun saveFeed(feed: List<Vulnerability>) {
+        runCatching {
+            feedCacheDao.put(FeedCacheEntity(json = json.encodeToString(feedSerializer, feed)))
+        }
+    }
 
     // --- watchlist mutations -------------------------------------------------
 
@@ -141,7 +178,7 @@ class VulnRepository(
             .map { (_, group) ->
                 group.first().copy(sources = group.flatMap { it.sources }.distinct())
             }
-        return rank(merged)
+        return rank(merged).also { saveFeed(it) }
     }
 
     /**

@@ -3,13 +3,16 @@ package com.recve.app.ui.watchlist
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,6 +42,7 @@ fun WatchlistScreen(
     viewModel: WatchlistViewModel = viewModel(),
 ) {
     val items by viewModel.items.collectAsState()
+    val dismissed by viewModel.dismissed.collectAsState()
 
     Scaffold(
         topBar = {
@@ -50,7 +54,7 @@ fun WatchlistScreen(
             )
         },
     ) { padding ->
-        if (items.isEmpty()) {
+        if (items.isEmpty() && dismissed.isEmpty()) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(32.dp),
                 verticalArrangement = Arrangement.Center,
@@ -70,6 +74,31 @@ fun WatchlistScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // Dismissed CVEs sit at the top so they're reachable even with a large watchlist.
+            if (dismissed.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "DISMISSED — NOT AFFECTING YOU",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(top = 2.dp, start = 2.dp, bottom = 2.dp),
+                    )
+                }
+                items(dismissed, key = { "dismissed-" + it.vulnId }) { d ->
+                    DismissedRow(id = d.vulnId, onRestore = { viewModel.restore(d.vulnId) })
+                }
+                item {
+                    Text(
+                        text = "WATCHING",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(top = 12.dp, start = 2.dp, bottom = 2.dp),
+                    )
+                }
+            }
+
             items(items, key = { it.id }) { item ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -103,7 +132,34 @@ fun WatchlistScreen(
                 }
             }
         }
+        }
     }
+}
+
+@Composable
+private fun DismissedRow(id: String, onRestore: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = id,
+                style = MaterialTheme.typography.titleSmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRestore) {
+                Icon(Icons.Filled.Undo, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("Restore")
+            }
+        }
     }
 }
 
