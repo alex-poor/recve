@@ -11,7 +11,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class FeedState(
+    /** True only before the first feed is available (nothing cached yet) — shows the spinner. */
     val loading: Boolean = false,
+    /** A background refresh is in flight while existing content stays on screen. */
+    val refreshing: Boolean = false,
     /** Full ranked feed; [vulns] is this with the active filters applied. */
     val all: List<Vulnerability> = emptyList(),
     val vulns: List<Vulnerability> = emptyList(),
@@ -34,12 +37,43 @@ class FeedViewModel : ViewModel() {
     val state: StateFlow<FeedState> = _state.asStateFlow()
 
     init {
-        refresh()
+        load()
+    }
+
+    /**
+     * Show the last persisted feed immediately (so a cold start never lands on a blank
+     * spinner when we have something to show), then kick off a background refresh. The
+     * full-screen spinner only appears when there is genuinely nothing cached yet.
+     */
+    private fun load() {
+        viewModelScope.launch {
+            val cached = runCatching { repo.cachedFeed() }.getOrNull()
+            if (!cached.isNullOrEmpty()) {
+                val count = runCatching { repo.watchSnapshot().size }.getOrDefault(cached.size)
+                _state.update { st ->
+                    val repos = FeedFilters.repos(cached)
+                    val ecosystems = FeedFilters.ecosystems(cached)
+                    st.copy(
+                        loading = false,
+                        all = cached,
+                        watchCount = count,
+                        repos = repos,
+                        ecosystems = ecosystems,
+                        vulns = FeedFilters.apply(cached, st.query, st.repoFilter, st.ecosystemFilter),
+                    )
+                }
+            } else {
+                _state.update { it.copy(loading = true) }
+            }
+            refresh()
+        }
     }
 
     fun refresh() {
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null) }
+            // Keep whatever is on screen; only flag a background refresh (unless the very
+            // first load, which is still showing the spinner via `loading`).
+            _state.update { it.copy(refreshing = true, error = null) }
             val items = runCatching { repo.watchSnapshot() }.getOrDefault(emptyList())
             val result = runCatching { repo.feed(items) }
             _state.update { st ->
@@ -52,6 +86,7 @@ class FeedViewModel : ViewModel() {
                         val ecosystemFilter = st.ecosystemFilter?.takeIf { it in ecosystems }
                         st.copy(
                             loading = false,
+                            refreshing = false,
                             all = all,
                             watchCount = items.size,
                             repos = repos,
@@ -62,9 +97,11 @@ class FeedViewModel : ViewModel() {
                         )
                     },
                     onFailure = {
+                        // A failed refresh must not wipe content we are already showing.
                         st.copy(
                             loading = false,
-                            error = it.message ?: "Failed to load",
+                            refreshing = false,
+                            error = if (st.all.isEmpty()) it.message ?: "Failed to load" else null,
                             watchCount = items.size,
                         )
                     },

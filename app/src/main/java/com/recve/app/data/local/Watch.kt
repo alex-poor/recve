@@ -70,7 +70,32 @@ interface WatchDao {
     suspend fun deleteImportedReposNotIn(keepRepos: List<String>): Int
 }
 
-@Database(entities = [WatchItemEntity::class], version = 3, exportSchema = false)
+/**
+ * Cached ranked feed, persisted so a cold start can show the last-known feed instantly while
+ * a fresh one is fetched in the background. Single row (id = 0); [json] is the serialized
+ * `List<Vulnerability>`. Derived data — safe to drop on a destructive migration.
+ */
+@Entity(tableName = "feed_cache")
+data class FeedCacheEntity(
+    @PrimaryKey val id: Int = 0,
+    val json: String,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface FeedCacheDao {
+    @Query("SELECT * FROM feed_cache WHERE id = 0")
+    suspend fun get(): FeedCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(entity: FeedCacheEntity)
+
+    @Query("DELETE FROM feed_cache")
+    suspend fun clear()
+}
+
+@Database(entities = [WatchItemEntity::class, FeedCacheEntity::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun watchDao(): WatchDao
+    abstract fun feedCacheDao(): FeedCacheDao
 }

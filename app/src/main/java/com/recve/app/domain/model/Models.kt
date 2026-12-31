@@ -1,5 +1,7 @@
 package com.recve.app.domain.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * Package ecosystems supported by the OSV.dev query API.
  * `osv` is the exact string OSV expects; `label`/`example` drive the UI.
@@ -22,6 +24,7 @@ enum class Ecosystem(val osv: String, val label: String, val example: String) {
 }
 
 /** Importance tier shown as a coloured badge. */
+@Serializable
 enum class Tier { CRITICAL, HIGH, MEDIUM, LOW, UNKNOWN }
 
 /**
@@ -29,6 +32,7 @@ enum class Tier { CRITICAL, HIGH, MEDIUM, LOW, UNKNOWN }
  * card. One CVE can have several (e.g. the same package in multiple repos, or several of
  * your packages affected by one advisory). Drives the repo pill and the feed filters.
  */
+@Serializable
 data class VulnSource(
     val ecosystem: Ecosystem?,  // null for NVD/CPE products
     val name: String,           // package name, or product display name
@@ -40,6 +44,7 @@ data class VulnSource(
  * A normalised vulnerability record, merged from OSV (identity + affected ranges),
  * FIRST EPSS (exploit probability) and CISA KEV (confirmed exploitation).
  */
+@Serializable
 data class Vulnerability(
     val id: String,
     val cveId: String?,

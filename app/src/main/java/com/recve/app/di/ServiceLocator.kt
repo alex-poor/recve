@@ -104,6 +104,8 @@ object ServiceLocator {
             kevApi = kevApi,
             vulnCheckApi = vulnCheckApi,
             watchDao = database.watchDao(),
+            feedCacheDao = database.feedCacheDao(),
+            json = json,
             nvdApiKey = BuildConfig.NVD_API_KEY,
             vulnCheckToken = BuildConfig.VULNCHECK_API_TOKEN,
         )

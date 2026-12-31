@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -56,27 +59,26 @@ fun FeedScreen(viewModel: FeedViewModel = viewModel()) {
             )
         },
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        // First-ever load (nothing cached) shows a centered spinner; every later refresh keeps
+        // the current feed on screen and surfaces progress through the pull-to-refresh indicator.
+        if (state.loading && state.all.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center))
+            }
+            return@Scaffold
+        }
+
+        PullToRefreshBox(
+            isRefreshing = state.refreshing,
+            onRefresh = { viewModel.refresh() },
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
             when {
-                state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-
-                state.error != null -> CenterMessage(
-                    "Couldn't load feed.\n${state.error}",
-                )
-
-                state.watchCount == 0 -> CenterMessage(
-                    "Nothing watched yet.\nUse the Scan tab to add packages you depend on.",
-                )
-
-                state.all.isEmpty() -> CenterMessage(
-                    "No known vulnerabilities across your ${state.watchCount} watched item(s). 🎉",
-                )
-
-                else -> Column(modifier = Modifier.fillMaxSize()) {
+                state.all.isNotEmpty() -> Column(modifier = Modifier.fillMaxSize()) {
                     FilterBar(state = state, viewModel = viewModel)
 
                     if (state.vulns.isEmpty()) {
-                        CenterMessage("No matches for the current filters.")
+                        ScrollableCenterMessage("No matches for the current filters.")
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -92,6 +94,18 @@ fun FeedScreen(viewModel: FeedViewModel = viewModel()) {
                         }
                     }
                 }
+
+                state.error != null -> ScrollableCenterMessage(
+                    "Couldn't load feed.\n${state.error}",
+                )
+
+                state.watchCount == 0 -> ScrollableCenterMessage(
+                    "Nothing watched yet.\nUse the Scan tab to add packages you depend on.",
+                )
+
+                else -> ScrollableCenterMessage(
+                    "No known vulnerabilities across your ${state.watchCount} watched item(s). 🎉",
+                )
             }
         }
     }
@@ -197,10 +211,14 @@ private fun FacetDropdown(
     }
 }
 
+/**
+ * A centered message that is vertically scrollable, so it still accepts the pull-to-refresh
+ * gesture even though it has no list to scroll.
+ */
 @Composable
-private fun CenterMessage(text: String) {
+private fun ScrollableCenterMessage(text: String) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
