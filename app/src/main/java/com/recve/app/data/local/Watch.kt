@@ -9,6 +9,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** Whether a watch item is an OSV package or an NVD/CPE product. */
@@ -98,4 +100,20 @@ interface FeedCacheDao {
 abstract class AppDatabase : RoomDatabase() {
     abstract fun watchDao(): WatchDao
     abstract fun feedCacheDao(): FeedCacheDao
+}
+
+/**
+ * v3 → v4 adds the derived [FeedCacheEntity] table. It must be a real migration, NOT a
+ * destructive one: the watch_items table holds the user's GitHub-imported watchlist, which is
+ * expensive to rebuild and must survive schema changes. Any future schema bump must add a
+ * migration here rather than fall back to wiping the database.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `feed_cache` " +
+                "(`id` INTEGER NOT NULL, `json` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`))",
+        )
+    }
 }
